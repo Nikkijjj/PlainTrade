@@ -14,7 +14,8 @@ import json
 from pydantic import BaseModel, Field
 
 from agents.debate import DebateResult
-from contracts.argdoc import (ArgDoc, Claim, Evidence, ExplanationStatus, Stance)
+from contracts.argdoc import (ArgDoc, Claim, Evidence, ExplanationStatus, Stance,
+                               publish_before)
 from contracts.message import AgentMessage
 from llm.structured import complete_json
 
@@ -86,7 +87,7 @@ def decide(*, task: str, code: str | None, as_of: str,
     硬规则：证据不足 → no_view；LLM 失败 → no_view（不抛）；去幻觉；
     claim 为空或没有失效条件 → 不能有明确 stance。
     """
-    ev = [e for e in _as_evidence(evidence) if e.publish_time[:10] < as_of[:10]]
+    ev = [e for e in _as_evidence(evidence) if publish_before(e.publish_time, as_of)]
     all_claims = [c for m in (messages or []) for c in m.claims]
 
     # 证据不足（没证据 / 分析师没结论）→ 直接 no_view，不调 LLM

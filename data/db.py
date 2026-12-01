@@ -29,6 +29,11 @@ def _bound(as_of: str) -> str:
     return as_of if len(as_of) > 10 else as_of[:10] + " 00:00:00"
 
 
+def _date_bound(as_of: str) -> str:
+    """日线查询的比较符：live（as_of 是时刻）同日可见（<=），replay 同日不可见（<）。"""
+    return "<=" if len(as_of.strip()) > 10 else "<"
+
+
 @contextmanager
 def connect(readonly: bool = True) -> Iterator[sqlite3.Connection]:
     """默认只读打开，防止 agent 误写。"""
@@ -114,6 +119,16 @@ def series(code: str, start: str, end: str, adj: str = "hfq") -> "pd.DataFrame":
     return pd.DataFrame([dict(r) for r in rows])
 
 
+def index_series(secid: str, start: str, end: str) -> "pd.DataFrame":
+    """指数日线序列（含 date/close/pct_chg），用于画指数走势线。"""
+    import pandas as pd
+    sql = ("SELECT date, close, pct_chg FROM index_daily"
+           " WHERE secid = ? AND date BETWEEN ? AND ? ORDER BY date")
+    with connect() as c:
+        rows = c.execute(sql, (secid, start, end)).fetchall()
+    return pd.DataFrame([dict(r) for r in rows])
+
+
 def trade_dates(start: str, end: str) -> list[str]:
     """交易日历 = 指数日线的日期集合，不单独维护。"""
     sql = "SELECT DISTINCT date FROM index_daily WHERE date BETWEEN ? AND ? ORDER BY date"
@@ -122,17 +137,25 @@ def trade_dates(start: str, end: str) -> list[str]:
     return [r["date"] for r in rows]
 
 
-def search_docs(query: str, as_of: str, k: int = 10) -> list[dict]:
-    """FTS5 检索（必须带 as_of 约束）。"""
+def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -> list[dict]:
+    """FTS5 检索（必须带 as_of 约束）。返回 doc_id/title/publish_time/snippet/score。
+
+    since：可选时间下界（如 as_of 前 60 天），避免搜出与当下无关的旧公告。
+    """
     from data.text import fts_expr
-    sql = ("SELECT d.doc_id, d.title,"
+    sql = ("SELECT d.doc_id, d.title, a.publish_time,"
            " snippet(docs_fts, 4, '[', ']', '...', 12) AS snippet,"
            " bm25(docs_fts) AS score"
            " FROM docs_fts d JOIN announcements a ON a.art_code = d.doc_id"
-           " WHERE docs_fts MATCH ? AND a.publish_time < ?"
-           " ORDER BY score LIMIT ?")
+           " WHERE docs_fts MATCH ? AND a.publish_time < ?")
+    args: list = [fts_expr(query), _bound(as_of)]
+    if since:
+        sql += " AND a.publish_time >= ?"
+        args.append(since[:10] + " 00:00:00")
+    sql += " ORDER BY score LIMIT ?"
+    args.append(k)
     with connect() as c:
-        rows = c.execute(sql, (fts_expr(query), _bound(as_of), k)).fetchall()
+        rows = c.execute(sql, args).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -153,17 +176,36 @@ def board_pct_changes(as_of: str, k: int = 8) -> list[dict]:
     """事件场景：as_of 当天各板块涨跌幅（按绝对值倒序）。
 
     取「<= as_of 的最近一个交易日」，避免周末/节假日取不到数据。
+    返回含 date（用于 evidence.publish_time，保证早于 as_of）。
     """
     with connect() as c:
-        day = c.execute("SELECT max(date) FROM board_daily WHERE date < ?",
+        day = c.execute(f"SELECT max(date) FROM board_daily WHERE date {_date_bound(as_of)} ?",
                         (as_of[:10],)).fetchone()[0]
         if not day:
             return []
         rows = c.execute(
-            "SELECT d.board_code, COALESCE(b.board_name, d.board_code) AS board_name,"
-            " d.pct_chg FROM board_daily d LEFT JOIN boards b USING(board_code)"
+            "SELECT d.date, d.board_code,"
+            " COALESCE(b.board_name, d.board_code) AS board_name, d.pct_chg"
+            " FROM board_daily d LEFT JOIN boards b USING(board_code)"
             " WHERE d.date = ? AND d.pct_chg IS NOT NULL"
             " ORDER BY abs(d.pct_chg) DESC LIMIT ?", (day, k)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def asof_index(as_of: str, k: int | None = None) -> list[dict]:
+    """指数行情：as_of 最近交易日各指数涨跌（含 date）。k=None 返回全部指数。"""
+    with connect() as c:
+        day = c.execute(f"SELECT max(date) FROM index_daily WHERE date {_date_bound(as_of)} ?",
+                        (as_of[:10],)).fetchone()[0]
+        if not day:
+            return []
+        sql = ("SELECT secid, name, date, close, pct_chg FROM index_daily"
+               " WHERE date = ? ORDER BY secid")
+        args: list = [day]
+        if k is not None:
+            sql += " LIMIT ?"
+            args.append(k)
+        rows = c.execute(sql, args).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -173,3 +215,13 @@ def asof_industry(code: str) -> str | None:
         row = c.execute("SELECT industry FROM instruments WHERE code=?",
                         (code,)).fetchone()
     return row["industry"] if row else None
+
+
+def latest_data_date() -> str:
+    """库里最新交易日（跨行情/指数/板块），前端显示"数据截至 XX"用。"""
+    sql = ("SELECT max(d) FROM ("
+           "SELECT max(date) AS d FROM prices_daily UNION ALL "
+           "SELECT max(date) FROM index_daily UNION ALL "
+           "SELECT max(date) FROM board_daily)")
+    with connect() as c:
+        return c.execute(sql).fetchone()[0] or ""

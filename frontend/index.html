@@ -357,7 +357,8 @@ autoDemo();
   try {
     const h = await (await fetch("/api/health")).json();
     $("#modeBadge").textContent = h.mode;
-    $("#asofBadge").textContent = "as_of " + h.as_of;
+    // 显示真实"数据截至"日期，而不是假装"今天"（库里可能是历史快照）
+    $("#asofBadge").textContent = h.latest_date ? ("数据截至 " + h.latest_date) : ("as_of " + h.as_of);
     $("#asofBadge").dataset.asof = h.as_of;
   } catch (e) { $("#modeBadge").textContent = "连接失败"; }
 })();

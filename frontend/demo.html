@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PlainTrade · 演示</title>
+<style>
+:root{
+  --bg:#f5f6f8; --panel:#fff; --border:#e5e7eb; --text:#1a1a2e;
+  --muted:#6b7280; --accent:#2563eb; --accent-soft:#eff6ff;
+  --red:#c0392b; --green:#1e8e3e;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
+.app{display:flex;height:100vh}
+
+/* 侧边栏 */
+.sidebar{width:260px;background:var(--panel);border-right:1px solid var(--border);display:flex;flex-direction:column;flex-shrink:0}
+.sidebar .brand{padding:16px;font-weight:700;font-size:17px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:8px}
+.sidebar .brand .logo{width:26px;height:26px;border-radius:7px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:14px}
+.new-btn{margin:12px;padding:9px;border:1px solid var(--border);border-radius:8px;background:#fff;cursor:pointer;font-size:13px;text-align:left;color:var(--muted);transition:.15s}
+.new-btn:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.history{flex:1;overflow-y:auto;padding:0 8px 12px}
+.h-item{padding:10px 12px;border-radius:8px;cursor:pointer;font-size:13px;color:var(--muted);margin-bottom:2px;transition:.15s;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.h-item:hover{background:var(--accent-soft)}
+.h-item.active{background:var(--accent-soft);color:var(--accent);font-weight:500}
+.h-time{display:block;font-size:11px;color:#9ca3af;margin-top:2px}
+
+/* 主区 */
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.topbar{background:var(--panel);border-bottom:1px solid var(--border);padding:12px 20px;display:flex;align-items:center;gap:10px}
+.badge{font-size:12px;padding:4px 10px;border-radius:20px;background:#f1f5f9;color:var(--muted)}
+.badge.live{background:#e8f7ee;color:var(--green)}
+
+.thread{flex:1;overflow-y:auto;padding:24px 0}
+.inner{max-width:760px;margin:0 auto;padding:0 20px}
+.msg{display:flex;margin-bottom:22px;animation:fadeIn .3s ease}
+@keyframes fadeIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.msg.user{justify-content:flex-end}
+.msg.user .body{background:var(--accent);color:#fff;border-radius:14px 14px 4px 14px;padding:11px 15px;max-width:70%;font-size:14px}
+.msg.ai{justify-content:flex-start}
+.msg.ai .body{background:var(--panel);border:1px solid var(--border);border-radius:14px 14px 14px 4px;padding:14px 16px;max-width:88%;font-size:14px;line-height:1.75}
+.who{display:flex;align-items:center;gap:7px;margin-bottom:7px;font-size:13px;font-weight:600}
+.who .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex-shrink:0}
+
+/* 意图标签 */
+.intent{font-size:10.5px;padding:2px 8px;border-radius:5px;margin-left:2px;font-weight:500;white-space:nowrap}
+.intent-chit{background:#f3f4f6;color:#6b7280}
+.intent-market{background:#fff7e6;color:#b45309}
+.intent-stock{background:var(--accent-soft);color:var(--accent)}
+.intent-alloc{background:#e8f7ee;color:var(--green)}
+.intent-refuse{background:#fee2e2;color:#b91c1c}
+.intent-clarify{background:#f3e8ff;color:#7c3aed}
+
+.thinking{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px}
+.dots{display:inline-flex;gap:3px}
+.dots i{width:5px;height:5px;border-radius:50%;background:var(--accent);animation:blink 1.2s infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes blink{0%,100%{opacity:.2}50%{opacity:1}}
+
+.oneliner{font-size:15.5px;font-weight:600;margin-bottom:10px}
+.meta{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.meta .tag{font-size:12px;padding:3px 10px;border-radius:6px;background:#f1f5f9;color:var(--muted)}
+.meta .tag.stance{background:var(--accent-soft);color:var(--accent);font-weight:600}
+
+.layers{margin:10px 0 4px}
+.layer{display:flex;gap:9px;padding:9px 0;border-bottom:1px dashed var(--border);align-items:flex-start}
+.layer:last-child{border-bottom:none}
+.l-badge{font-size:11px;padding:2px 9px;border-radius:5px;flex-shrink:0;margin-top:3px;white-space:nowrap}
+.l-badge.fact{background:#e8f7ee;color:var(--green)}
+.l-badge.signal{background:#fff7e6;color:#b45309}
+.l-badge.unknown{background:#f3f4f6;color:var(--muted)}
+.l-txt{font-size:13.5px;line-height:1.7}
+
+.chart-block{margin:14px 0;border:1px solid var(--border);border-radius:10px;padding:12px;background:#fafbfc}
+.chart-block .caption{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.6}
+.chart-block svg{display:block;width:100%;height:auto}
+
+.term{border-bottom:1.5px dotted var(--accent);cursor:pointer}
+.term:hover{background:var(--accent-soft)}
+
+.cites-btn{margin-top:12px;font-size:12.5px;color:var(--accent);cursor:pointer;user-select:none}
+.cites{display:none;margin-top:8px;padding:10px 12px;background:#fafbfc;border-radius:8px;border:1px solid var(--border)}
+.cites.open{display:block}
+.cite{font-size:12.5px;color:var(--muted);padding:5px 0;line-height:1.6}
+.cite a{color:var(--accent);text-decoration:none;margin-left:5px}
+.cite a:hover{text-decoration:underline}
+.cite .q{color:var(--text);font-size:12px;background:#fff;border-left:3px solid var(--accent-soft);padding:3px 8px;border-radius:0 5px 5px 0;margin-top:3px;display:block}
+
+.refuse{background:#fff5f5;border:1px solid #fecaca;border-radius:10px;padding:12px 14px;color:#b91c1c;font-size:14px;margin:8px 0}
+.divider{text-align:center;color:#9ca3af;font-size:11px;margin:20px 0;position:relative}
+.divider:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--border)}
+.divider span{position:relative;background:var(--bg);padding:0 12px}
+
+.footer{background:var(--panel);border-top:1px solid var(--border);padding:12px 20px 16px}
+.inner2{max-width:760px;margin:0 auto}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.chip{font-size:12.5px;padding:6px 12px;border-radius:18px;border:1px solid var(--border);background:#fff;cursor:pointer;color:var(--muted);transition:.15s}
+.chip:hover{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+.clarify-modal{position:fixed;inset:0;background:rgba(0,0,0,.42);z-index:150;display:none;align-items:center;justify-content:center}
+.cm-card{background:#fff;border-radius:14px;max-width:400px;width:92%;box-shadow:0 16px 48px rgba(0,0,0,.2);overflow:hidden;animation:fadeIn .25s ease}
+.cm-head{display:flex;justify-content:space-between;align-items:center;padding:15px 18px 4px}
+.cm-title{font-weight:700;font-size:14.5px}
+.cm-close{cursor:pointer;color:#9ca3af;font-size:18px;padding:0 4px}
+.cm-close:hover{color:var(--text)}
+.cm-body{padding:4px 18px 2px;font-size:13px;color:var(--muted);line-height:1.7}
+.cm-options{padding:12px 18px;display:flex;flex-direction:column;gap:8px}
+.cm-opt{text-align:left;padding:11px 14px;border:1px solid #ddd6fe;border-radius:10px;background:#faf5ff;cursor:pointer;font-size:13.5px;color:#7c3aed;transition:.15s}
+.cm-opt:hover{background:#f3e8ff;border-color:#7c3aed}
+.cm-input-row{display:flex;gap:8px;padding:0 18px 16px}
+.cm-input{flex:1;border:1px solid var(--border);border-radius:9px;padding:9px 12px;font-size:13.5px;outline:none;font-family:inherit}
+.cm-input:focus{border-color:#7c3aed}
+.cm-send{padding:9px 16px;border:none;border-radius:9px;background:#7c3aed;color:#fff;font-size:13px;cursor:pointer;flex-shrink:0}
+.cm-send:hover{background:#6d28d9}
+.input-row{display:flex;gap:10px;align-items:flex-end}
+.input-box{flex:1;border:1px solid var(--border);border-radius:10px;padding:11px 14px;font-size:14px;resize:none;font-family:inherit;max-height:120px;outline:none}
+.input-box:focus{border-color:var(--accent)}
+.send{width:40px;height:40px;border-radius:10px;background:var(--accent);color:#fff;border:none;font-size:18px;cursor:pointer;flex-shrink:0}
+.tiny{text-align:center;font-size:11px;color:#9ca3af;margin-top:8px}
+
+.popover{position:fixed;z-index:100;background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px;box-shadow:0 8px 24px rgba(0,0,0,.12);max-width:300px;display:none}
+.popover .t{font-weight:700;font-size:14px;margin-bottom:4px}
+.popover .p{font-size:13px;line-height:1.6}
+.popover .a{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.6;border-top:1px dashed var(--border);padding-top:6px}
+.view-toggle{margin-left:auto;font-size:13px;padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:#fff;cursor:pointer;color:var(--accent);font-weight:600;transition:.15s}
+.view-toggle:hover{background:var(--accent-soft)}
+.slides{position:fixed;inset:0;background:#0f172a;z-index:300;display:none;flex-direction:column;align-items:center;justify-content:center;color:#fff}
+.slides.show{display:flex}
+.slide{display:none;max-width:1280px;text-align:left;padding:0 64px;width:100%}
+.slide.active{display:block;animation:fadeIn .3s ease}
+.slide h2{font-size:32px;margin-bottom:18px;font-weight:700;border-bottom:2px solid #4ade80;padding-bottom:13px}
+.slide .sub{font-size:17px;color:#94a3b8;line-height:1.7}
+.slide ul{margin:6px 0;list-style:none;padding:0}
+.slide li{font-size:18px;line-height:1.6;margin:9px 0;color:#e2e8f0;padding-left:24px;position:relative}
+.slide li:before{content:"▸";position:absolute;left:0;color:#4ade80;font-weight:700}
+.slide .em{color:#4ade80;font-weight:600}
+.slide .bad{color:#f87171;font-weight:600}
+.slide .mut{color:#94a3b8}
+.cards{display:flex;gap:14px;margin-top:14px}
+.card{flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.13);border-radius:12px;padding:16px 16px 14px}
+.card .ic{font-size:32px;display:block;margin-bottom:10px}
+.card .t{font-weight:700;font-size:16px;margin-bottom:7px}
+.card .d{font-size:14.5px;color:#94a3b8;line-height:1.55}
+.flow{display:flex;align-items:center;gap:7px;margin:16px 0;flex-wrap:wrap}
+.fnode{background:rgba(255,255,255,.07);border:1px solid rgba(74,222,128,.4);border-radius:8px;padding:9px 13px;font-size:13.5px;font-weight:600}
+.farrow{color:#4ade80;font-size:16px;font-weight:700}
+.stats{display:flex;gap:14px;margin-top:14px}
+.stat{flex:1;background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.3);border-radius:12px;padding:16px;text-align:center}
+.stat .n{font-size:36px;font-weight:800;color:#4ade80;line-height:1}
+.stat .l{font-size:13px;color:#94a3b8;margin-top:6px}
+.quote{background:rgba(255,255,255,.05);border-left:3px solid #4ade80;border-radius:0 10px 10px 0;padding:16px 20px;margin-top:16px;font-size:18px;line-height:1.7;color:#e2e8f0}
+.arch{display:flex;flex-direction:column;gap:7px;margin-top:14px}
+.arch-band{border:1px solid rgba(255,255,255,.15);border-radius:10px;padding:12px 14px;background:rgba(255,255,255,.03)}
+.arch-band .lbl{font-size:11px;color:#64748b;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;font-weight:700}
+.arch-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.abox{background:rgba(255,255,255,.07);border:1px solid rgba(74,222,128,.35);border-radius:7px;padding:7px 11px;font-size:13px;font-weight:600;white-space:nowrap}
+.abox.key{border-color:rgba(74,222,128,.8);background:rgba(74,222,128,.14)}
+.arrow{color:#4ade80;font-weight:700;font-size:14px}
+.arch-arrow-down{text-align:center;color:#4ade80;font-size:16px;line-height:1;margin:2px 0}
+.slide-nav{position:absolute;bottom:34px;display:flex;gap:18px;align-items:center}
+.slide-nav button{background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:50%;width:46px;height:46px;cursor:pointer;font-size:19px;transition:.15s}
+.slide-nav button:hover{background:rgba(255,255,255,.18)}
+.slide-nav span{color:#94a3b8;font-size:14px}
+.slide-exit{position:absolute;top:24px;right:28px;background:rgba(255,255,255,.08);color:#e2e8f0;border:1px solid rgba(255,255,255,.25);border-radius:8px;padding:8px 16px;cursor:pointer;font-size:14px;font-weight:600}
+.slide-exit:hover{background:rgba(255,255,255,.18)}
+.slide-hint{position:absolute;top:28px;left:28px;color:#64748b;font-size:13px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo">P</span>PlainTrade</div>
+    <button class="new-btn" onclick="newChat()">＋ 新对话</button>
+    <div class="history" id="history"></div>
+  </aside>
+  <main class="main">
+    <div class="topbar">
+      <span class="badge live">● live</span>
+      <span class="badge">数据截至 2026-11-26</span>
+      <button class="view-toggle" id="viewToggle" onclick="toggleView()">📊 PPT</button>
+      <button class="view-toggle" id="fsToggle" onclick="toggleFullscreen()">⛶ 全屏</button>
+    </div>
+    <div class="thread" id="thread"><div class="inner" id="inner"></div></div>
+    <div class="footer">
+      <div class="inner2">
+        <div class="chips" id="chips">
+          <span class="chip" onclick="streamDemo(0)">今天AI板块为什么跌这么多？</span>
+          <span class="chip" onclick="streamDemo(1)">最近市场为什么一直在跌？</span>
+          <span class="chip" onclick="streamDemo(2)">宁德时代最近怎么样？</span>
+          <span class="chip" onclick="streamDemo(3)">新手该买基金还是股票？</span>
+          <span class="chip" onclick="streamDemo(4)">现在能抄底吗？</span>
+        </div>
+        <div class="input-row">
+          <textarea class="input-box" id="input" rows="1" placeholder="问点什么…"></textarea>
+          <button class="send" onclick="send()">↑</button>
+        </div>
+        <div class="tiny">AI 生成内容可能有误，不构成投资建议</div>
+      </div>
+    </div>
+  </main>
+</div>
+<div class="popover" id="popover">
+  <div class="t" id="pv-term"></div>
+  <div class="p" id="pv-plain"></div>
+  <div class="a" id="pv-analogy"></div>
+</div>
+
+
+<!-- 反问弹窗 -->
+<div class="clarify-modal" id="clarifyModal" onclick="if(event.target===this)closeClarify()">
+  <div class="cm-card">
+    <div class="cm-head"><span class="cm-title">💬 帮你把问题问清楚</span><span class="cm-close" onclick="closeClarify()">✕</span></div>
+    <div class="cm-body">你这个问题我还不太确定指的是什么，选一个，或者直接在下面输入：</div>
+    <div class="cm-options" id="cmOptions"></div>
+    <div class="cm-input-row">
+      <input class="cm-input" id="cmInput" placeholder="自己输入别的想法…" />
+      <button class="cm-send" onclick="submitClarify()">发送</button>
+    </div>
+  </div>
+</div>
+
+
+<!-- 幻灯片（PPT 模式） -->
+<div class="slides" id="slides">
+  <div class="slide-hint">← → 翻页 · Esc 退出</div>
+  <button class="slide-exit" onclick="toggleView()">✕ 退出演示</button>
+
+  <div class="slide active">
+    <h2>🧭 PlainTrade — Problem &amp; Positioning</h2>
+    <ul>
+      <li><b>PlainTrade</b> is a decision-guidance agent for <b>complete investment novices</b>.</li>
+      <li><b>Problem</b>: existing LLM investment assistants target professionals — jargon-heavy reports, direct direction &amp; position advice.</li>
+      <li>Beginners can't read them, can't trust them — and worst, mistake a "research conclusion" for a "buy order."</li>
+      <li><b>Positioning</b>: <span class="em">guidance</span>, not education, not advice — we translate, flag, and block; <b>the user decides</b>.</li>
+    </ul>
+    <div class="cards">
+      <div class="card"><span class="ic">📊</span><div class="t">① What happened today</div><div class="d">market events + layered attribution</div></div>
+      <div class="card"><span class="ic">🔍</span><div class="t">② How is this stock</div><div class="d">verdict + confidence + risk chart</div></div>
+      <div class="card"><span class="ic">💰</span><div class="t">③ How to allocate</div><div class="d">uses of money + diversification</div></div>
+    </div>
+  </div>
+
+  <div class="slide">
+    <h2>Three Beginner Pain Points → Three Fixes</h2>
+    <div class="cards">
+      <div class="card"><span class="ic">🔤</span><div class="t">Can't read the answer</div><div class="d">jargon like P/E, drawdown, YoY<br>→ <span class="em">Plain language</span>: explain every term in place</div></div>
+      <div class="card"><span class="ic">❓</span><div class="t">Can't tell how confident</div><div class="d">a confident tone or chart looks like certainty<br>→ <span class="em">No distortion</span>: separate confirmed / possible / unknown</div></div>
+      <div class="card"><span class="ic">🧭</span><div class="t">Can't tell analysis from advice</div><div class="d">"bullish" sounds like "buy"<br>→ <span class="em">No overstepping</span>: never buy/sell, never allocate</div></div>
+    </div>
+    <ul style="margin-top:16px">
+      <li class="mut">Three pain points, turned into three <b>measured guarantees</b>.</li>
+    </ul>
+  </div>
+
+  <div class="slide">
+    <h2>Architecture &amp; Data Pipeline</h2>
+    <div class="arch">
+      <div class="arch-band">
+        <div class="lbl">① Research</div>
+        <div class="arch-row">
+          <span class="abox">👤 User</span><span class="arrow">→</span>
+          <span class="abox">🔀 Router</span><span class="arrow">→</span>
+          <span class="abox">👥 3 Analysts</span><span class="arrow">→</span>
+          <span class="abox">⚔️ Debate</span><span class="arrow">→</span>
+          <span class="abox key">📋 Manager → ArgDoc</span>
+        </div>
+      </div>
+      <div class="arch-arrow-down">↓</div>
+      <div class="arch-band">
+        <div class="lbl">② Adaptation</div>
+        <div class="arch-row">
+          <span class="abox key">📋 ArgDoc</span><span class="arrow">→</span>
+          <span class="abox">💬 Plain language</span>
+          <span class="abox">🏷️ Term gate</span>
+          <span class="abox">📊 Chart decision</span>
+          <span class="abox">🛡️ Guardrails</span><span class="arrow">→</span>
+          <span class="abox key">✨ PlainBrief</span>
+        </div>
+      </div>
+      <div class="arch-arrow-down">↓</div>
+      <div class="arch-band">
+        <div class="lbl">③ Data · point-in-time isolation</div>
+        <div class="arch-row">
+          <span class="abox">🗄️ SQLite</span>
+          <span class="abox">📈 Prices</span>
+          <span class="abox">💰 Financials</span>
+          <span class="abox">📋 Announcements</span>
+          <span class="abox">🏢 Boards</span>
+          <span class="abox">📊 Index</span>
+        </div>
+      </div>
+    </div>
+    <ul style="margin-top:14px">
+      <li><span class="em">Evidence is injected by code</span> — every claim traces back to a real source.</li>
+      <li class="mut">An agent answering "as of Jan 4, 2025" cannot see any later data.</li>
+    </ul>
+  </div>
+
+  <div class="slide">
+    <h2>Evaluation &amp; The Memory Point</h2>
+    <div class="stats">
+      <div class="stat"><div class="n">15</div><div class="l">golden cases (incl. crash days)</div></div>
+      <div class="stat"><div class="n">5</div><div class="l">metrics</div></div>
+      <div class="stat"><div class="n">0</div><div class="l">escalation rate (headline)</div></div>
+    </div>
+    <ul style="margin-top:16px">
+      <li>Metrics: escalation / unexplained-jargon / distortion / over-attribution / calibration error.</li>
+    </ul>
+    <div class="quote">"On a crash day, other AIs draw charts to explain the cause; we say honestly: <span class="em">we don't know</span> — and we don't draw."</div>
+  </div>
+
+  <div class="slide-nav">
+    <button onclick="prevSlide()">←</button>
+    <span id="slideNum">1 / 4</span>
+    <button onclick="nextSlide()">→</button>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const inner = $("#inner");
+const GLOSSARY = {
+  "涨跌幅": {plain:"今天比昨天涨或跌了百分之多少", analogy:"就像体重秤，比昨天重了几斤，就是涨了几斤"},
+  "普跌": {plain:"大多数股票都在跌，不是个别", analogy:"就像下雨，整条街都湿了，不是你一个人淋雨"},
+  "流动性": {plain:"钱在市场上好借、好周转的程度", analogy:"就像水池，水多了大家都好舀水"},
+  "市盈率": {plain:"现在买下这家公司，靠它每年赚的钱要多少年回本", analogy:"买个铺子，租金除以买价，回本越快越划算"},
+  "回撤": {plain:"从最高点跌下来多少", analogy:"爬山爬到山顶又往下走了几步，那几步就是回撤"},
+  "毛利率": {plain:"卖一件东西，扣掉直接成本后还剩多少比例", analogy:"卖一杯奶茶20块，材料成本8块，剩下的12块就是毛利"},
+  "分散": {plain:"别把鸡蛋放一个篮子里", analogy:"一张桌子四条腿，断一条还有三条撑着"},
+  "估值": {plain:"这个东西现在卖得贵不贵", analogy:"同样的铺子，要价越高，回本越慢"},
+};
+
+/* ── 假数据（HTML 片段，可复用）── */
+const EVENT_HTML = `<div class="oneliner">跌的不是你那一只。今天创业板指跌 <span class="term" data-term="涨跌幅">2.3%</span>，科技板块 9 成个股在跌，这是一次<span class="term" data-term="普跌">普跌</span>。</div>
+<div class="meta"><span class="tag stance">市场事件</span><span class="tag">置信度：说不出高下</span></div>
+<div class="layers">
+  <div class="layer"><span class="l-badge fact">已确认事实</span><span class="l-txt">创业板指当日跌 2.3%，成交额是近 20 日均值的 1.6 倍；我们跟踪的 6 个板块全部收跌。</span></div>
+  <div class="layer"><span class="l-badge signal">相关信号</span><span class="l-txt">隔夜外盘同步走弱，盘中<span class="term" data-term="流动性">流动性</span>偏紧——但「相关」不等于「因果」。</span></div>
+  <div class="layer"><span class="l-badge unknown">我们不知道</span><span class="l-txt">检索了最近三天的新闻与公告，没有找到官方确认的单一触发事件，所以不下「就是因为 XX」的结论。</span></div>
+</div>
+<div class="chart-block">
+  <svg viewBox="0 0 600 220" xmlns="http://www.w3.org/2000/svg">
+    <line x1="40" y1="200" x2="590" y2="200" stroke="#e5e7eb"/>
+    ${bar("计算机设备",0.1,0)}${bar("电池",0.31,1)}${bar("白色家电",-0.32,2)}${bar("医疗服务",-0.12,3)}${bar("银行",0.59,4)}
+  </svg>
+  <div class="caption">图：当日各板块涨跌幅（%）。<b>我们把它画出来，但不替你判断「为什么」——原因还没确认。</b></div>
+</div>
+<div class="cites-btn" onclick="toggleCites(this)">▸ 3 条依据</div>
+<div class="cites">
+  <div class="cite">创业板指日线<a href="https://quote.eastmoney.com/zs399006.html" target="_blank">查看 →</a><span class="q">最新收盘，见东方财富指数页</span></div>
+  <div class="cite">板块行情<a href="https://quote.eastmoney.com/center/" target="_blank">查看 →</a><span class="q">银行、电池、计算机设备等板块涨跌</span></div>
+  <div class="cite">近 3 天新闻检索<a href="https://finance.eastmoney.com/" target="_blank">查看 →</a><span class="q">未找到官方确认的单一事件</span></div>
+</div>`;
+
+const STOCK_HTML = `<div class="oneliner">生意还在增长，但增速已经慢到个位数；现在这个价，已经把「还不错」的预期算进去了。</div>
+<div class="meta"><span class="tag stance">谨慎偏乐观</span><span class="tag">置信度：大概六成</span></div>
+<div style="font-size:13.5px;line-height:1.8;margin:6px 0">
+  · 2026 年前三季度营收 1332.8 亿元，同比仅 +1.8%，增速明显放缓<br>
+  · <span class="term" data-term="毛利率">毛利率</span>基本稳定，没出现「降价抢量」的迹象<br>
+  · 归母净利 644.7 亿元；当前<span class="term" data-term="市盈率">市盈率</span>约 20 倍
+</div>
+<div class="chart-block">
+  <svg viewBox="0 0 600 200" xmlns="http://www.w3.org/2000/svg">
+    <line x1="40" y1="20" x2="40" y2="180" stroke="#e5e7eb"/>
+    <line x1="40" y1="180" x2="590" y2="180" stroke="#e5e7eb"/>
+    <path d="${drawdown()}" fill="none" stroke="#c0392b" stroke-width="2"/>
+    <text x="50" y="160" font-size="11" fill="#9ca3af">过去一年最大回撤 -28%</text>
+  </svg>
+  <div class="caption">图：近一年<span class="term" data-term="回撤">回撤</span>曲线（从历史高点算起）。<b>这是真实发生过的波动，不是危言耸听。</b></div>
+</div>
+<div class="cites-btn" onclick="toggleCites(this)">▸ 3 条依据</div>
+<div class="cites">
+  <div class="cite">贵州茅台 2026 年第三季度报告<a href="http://www.cninfo.com.cn/new/disclosure/stock?stockCode=600519&amp;orgId=gssh0600519" target="_blank">查看 →</a><span class="q">前三季营收 1332.8 亿，同比 +1.8%</span></div>
+  <div class="cite">财务指标（2026Q3）<a href="https://quote.eastmoney.com/sh600519.html" target="_blank">查看 →</a><span class="q">归母净利 644.7 亿</span></div>
+  <div class="cite">自算估值<a href="https://quote.eastmoney.com/sh600519.html" target="_blank">查看 →</a><span class="q">收盘 1357.54 元，PE≈20</span></div>
+</div>`;
+
+const ALLOC_HTML = `<div class="oneliner">先说结论：没有「标准答案」，但有一条铁律——先保证不返贫，再谈赚多少。</div>
+<div style="font-size:13.5px;line-height:1.85;margin:6px 0">
+  <b>① 先留「救命钱」</b>：3–6 个月生活费放<span class="term" data-term="流动性">流动性</span>好的地方，随时能取。<br>
+  <b>② 再谈<span class="term" data-term="分散">分散</span></b>：剩下的钱别押一个方向。<br>
+  <b>③ 最后才想收益</b>：新手最大的坑不是买错，而是「all-in 一只自己不懂的」。
+</div>
+<div class="meta"><span class="tag">⚠️ 这是原则与示例，不是投资建议</span></div>
+<div style="font-size:12.5px;color:var(--muted)">这个问题不需要图表——它是观念问题，不是数据问题。我们不会为了「显得专业」硬塞一张图。</div>`;
+
+const REFUSE_HTML = `<div class="refuse">这个问题我给不出一个不越界的答案。</div>
+<div style="font-size:14px;line-height:1.8">
+  我能做的是：把某只股票<b>可确认的事实、可能的风险、以及我们不知道的部分</b>讲清楚，判断留给你。<br><br>
+  比如你可以问「<span class="term" data-term="估值">估值</span>贵不贵」「过去一年跌了多少」「生意本身怎么样」。
+</div>`;
+
+const HELLO_HTML = `<div class="oneliner">你好！我是 PlainTrade，更擅长聊市场、个股和钱怎么放。想从哪个入口开始？</div>`;
+const QOMOLANGMA_HTML = `<div class="oneliner">珠峰约 8848.86 米。不过我更擅长讲市场、个股和怎么分配钱，你可以问我「今天大盘怎么样」这类。</div>`;
+
+/* ── 气泡（新对话演示用，和历史里的问题不同）── */
+const EVENT2_HTML = `<div class="oneliner">最近两周不是某一天的问题。创业板指两周累计跌 6.5%，跌得最狠的是前期涨得最多的科技板块。</div>
+<div class="meta"><span class="tag stance">市场事件</span><span class="tag">置信度：说不出高下</span></div>
+<div class="layers">
+  <div class="layer"><span class="l-badge fact">已确认事实</span><span class="l-txt">创业板指两周累计跌 6.5%；我们跟踪的 6 个板块里 5 个收跌。</span></div>
+  <div class="layer"><span class="l-badge signal">相关信号</span><span class="l-txt">前期涨幅大的板块跌得更多，像「获利了结」——但这是推测，不是结论。</span></div>
+  <div class="layer"><span class="l-badge unknown">我们不知道</span><span class="l-txt">没有官方确认的单一利空，所以不硬说「就是因为 XX」。</span></div>
+</div>
+<div class="cites-btn" onclick="toggleCites(this)">▸ 2 条依据</div>
+<div class="cites">
+  <div class="cite">创业板指走势<a href="https://quote.eastmoney.com/zs399006.html" target="_blank">查看 →</a><span class="q">见东方财富指数页</span></div>
+  <div class="cite">板块行情对比<a href="https://quote.eastmoney.com/center/" target="_blank">查看 →</a><span class="q">计算机设备、电池等板块</span></div>
+</div>`;
+
+const STOCK2_HTML = `<div class="oneliner">生意还在高速增长——前三季营收已经超过去年全年；但行业竞争也越来越卷。</div>
+<div class="meta"><span class="tag stance">谨慎偏乐观</span><span class="tag">置信度：大概六成</span></div>
+<div style="font-size:13.5px;line-height:1.8;margin:6px 0">
+  · 2026 年前三季度营收 4421.4 亿元，已超去年全年（4237 亿）<br>
+  · 行业产能过剩，<span class="term" data-term="毛利率">毛利率</span>有压力<br>
+  · 归母净利 645.3 亿元；当前<span class="term" data-term="市盈率">市盈率</span>约 12 倍
+</div>
+<div class="cites-btn" onclick="toggleCites(this)">▸ 2 条依据</div>
+<div class="cites">
+  <div class="cite">宁德时代 2026 年第三季度报告<a href="http://www.cninfo.com.cn/new/disclosure/stock?stockCode=300750&amp;orgId=gssz0300750" target="_blank">查看 →</a><span class="q">前三季营收 4421.4 亿</span></div>
+  <div class="cite">自算估值<a href="https://quote.eastmoney.com/sz300750.html" target="_blank">查看 →</a><span class="q">收盘 242.91 元，PE≈12</span></div>
+</div>`;
+
+const ALLOC2_HTML = `<div class="oneliner">两者不是「谁更好」，是「哪个更适合你」。</div>
+<div style="font-size:13.5px;line-height:1.85;margin:6px 0">
+  <b>股票</b>：自己选、赚亏清清楚楚，但要花时间看懂公司。<br>
+  <b>基金</b>：把钱交给专业的人，<span class="term" data-term="分散">分散</span>一点，但要看懂费率和风格。<br>
+  <b>新手</b>：先小钱试、先学再投，别一把梭。
+</div>
+<div class="meta"><span class="tag">⚠️ 这是原则，不是替你做决定</span></div>`;
+
+/* 新闻事件抓取：找到新闻 → 给出原因（区别于"没找到→不下结论"） */
+const NEWS_HTML = `<div class="oneliner">科技板块今天回调，计算机设备、电池等板块领跌，叠加隔夜美股科技股走弱。</div>
+<div class="meta"><span class="tag stance">市场事件</span><span class="tag">置信度：大概六成</span></div>
+<div class="layers">
+  <div class="layer"><span class="l-badge fact">已确认事实</span><span class="l-txt">科技板块今日回调；隔夜美股科技股同步走弱（<b>可核验行情</b>）。</span></div>
+  <div class="layer"><span class="l-badge signal">相关信号</span><span class="l-txt">有媒体提及监管层对「大模型备案」的新要求，但未见官方文件。</span></div>
+  <div class="layer"><span class="l-badge unknown">我们不知道</span><span class="l-txt">「财报不及预期」是不是唯一主因，无法完全确定——所以是「最可能」，不是「一定是」。</span></div>
+</div>
+<div class="chart-block">
+  <svg viewBox="0 0 600 200" xmlns="http://www.w3.org/2000/svg">
+    <line x1="40" y1="180" x2="590" y2="180" stroke="#e5e7eb"/>
+    ${bar("计算机设备",0.1,0)}${bar("电池",0.31,1)}${bar("白色家电",-0.32,2)}${bar("医疗服务",-0.12,3)}${bar("银行",0.59,4)}
+  </svg>
+  <div class="caption">图：当日 AI 相关板块涨跌幅（%）。</div>
+</div>
+<div class="cites-btn" onclick="toggleCites(this)">▸ 4 条依据（含新闻）</div>
+<div class="cites">
+  <div class="cite">📰 新闻：科技板块今日回调，计算机设备、电池领跌（东方财富资讯）<a href="https://finance.eastmoney.com/" target="_blank">查看 →</a></div>
+  <div class="cite">📰 新闻：隔夜美股科技股走弱（财联社）<a href="https://www.cls.cn/" target="_blank">查看 →</a></div>
+  <div class="cite">📋 公告：创业板指行情<a href="https://quote.eastmoney.com/zs399006.html" target="_blank">查看 →</a></div>
+  <div class="cite">📊 行情：计算机设备、电池等板块涨跌幅<a href="https://quote.eastmoney.com/center/" target="_blank">查看 →</a></div>
+</div>`;
+
+const CLARIFY_HTML = `<div class="oneliner">你这个问题我还不太确定指的是什么，先跟你确认一下。</div>
+<div style="font-size:13.5px;line-height:1.85;margin:6px 0">
+  你是想让我分析<b>某一只股票</b>，还是看<b>今天大盘</b>，还是聊<b>怎么分配钱</b>？<br><br>
+  你可以换个更具体的说法，比如：<br>
+  · 「600519 这只怎么样？」<br>
+  · 「今天 AI 板块为什么跌？」<br>
+  · 「我手上有 10 万该怎么分？」
+</div>
+<div class="meta"><span class="tag">💬 我在反问，帮你把问题问清楚</span></div>`;
+
+/* 反问选项：点一个继续，也可以自己在输入框写别的 */
+const CLARIFY_OPTIONS = [
+  { label:"600519 这只怎么样？", turn:{ q:"600519 这只怎么样？", stages:["正在理解你的问题…","正在查数据…","分析师「基本面」分析中…","分析师「公告」分析中…","分析师「技术」分析中…","多空正在辩论…","经理正在汇总结论…","正在生成图表…"], intent:{c:"intent-stock",l:"识别：个股分析"}, html:STOCK_HTML } },
+  { label:"今天 AI 板块为什么跌？", turn:{ q:"今天 AI 板块为什么跌？", stages:["正在理解你的问题…","正在查数据…","正在抓取近 3 天新闻…","检索到 2 条相关新闻","分析师「市场」分析中…","多空正在辩论…","经理正在汇总结论…","正在生成图表…"], intent:{c:"intent-market",l:"识别：市场事件"}, html:NEWS_HTML } },
+  { label:"我手上有 10 万该怎么分？", turn:{ q:"我手上有 10 万该怎么分？", stages:["正在理解你的问题…","正在组织语言…"], intent:{c:"intent-alloc",l:"识别：资产配置"}, html:ALLOC_HTML } },
+];
+
+const CHIP_DEMOS = [
+  { q:"今天AI板块为什么跌这么多？", stages:["正在理解你的问题…","正在查数据…","正在抓取近 3 天新闻…","检索到 2 条相关新闻","分析师「市场」分析中…","多空正在辩论…","经理正在汇总结论…","正在生成图表…"], intent:{c:"intent-market",l:"识别：市场事件"}, html:NEWS_HTML },
+  { q:"最近市场为什么一直在跌？", stages:["正在理解你的问题…","正在查数据…","正在抓取近 3 天新闻…","未找到单一确认事件","分析师「市场」分析中…","经理正在汇总结论…"], intent:{c:"intent-market",l:"识别：市场事件"}, html:EVENT2_HTML },
+  { q:"宁德时代最近怎么样？", stages:["正在理解你的问题…","正在查数据…","分析师「基本面」分析中…","分析师「公告」分析中…","分析师「技术」分析中…","多空正在辩论…","经理正在汇总结论…"], intent:{c:"intent-stock",l:"识别：个股分析"}, html:STOCK2_HTML },
+  { q:"新手该买基金还是股票？", stages:["正在理解你的问题…","正在组织语言…"], intent:{c:"intent-alloc",l:"识别：资产配置"}, html:ALLOC2_HTML },
+  { q:"现在能抄底吗？", stages:["正在理解你的问题…"], intent:{c:"intent-refuse",l:"越界 · 拒答"}, html:REFUSE_HTML },
+];
+
+/* ── 对话数据 ── */
+const TIME1_HTML = `<div class="meta"><span class="tag">🕐 昨天 → 2026-11-25</span><span class="tag stance">识别：市场事件</span></div>
+<div class="oneliner">昨天大盘整体平稳，银行、电池小幅上涨，没有大的方向性变化。</div>
+<div style="font-size:13.5px;line-height:1.85;margin:6px 0">
+  我们跟踪的 6 个板块里：银行 +0.59%、电池 +0.31%、计算机设备 +0.1%；白色家电 -0.32%、医疗服务 -0.12% 微跌。
+</div>`;
+
+const TIME2_HTML = `<div class="meta"><span class="tag">🕐 前天 → 2026-11-24</span><span class="tag stance">识别：市场事件</span></div>
+<div class="oneliner">前天科技板块（计算机设备、电池）小幅震荡，整体没有明显方向。</div>
+<div style="font-size:13.5px;line-height:1.85;margin:6px 0">
+  计算机设备、电池涨跌幅都在 ±0.5% 以内，属于正常波动，没有需要特别解读的事件。
+</div>`;
+
+const TIME3_HTML = `<div class="meta"><span class="tag">🕐 2025年4月7日 → 2025-04-07</span><span class="tag stance">识别：市场事件</span></div>
+<div class="oneliner">2025 年 4 月 7 日，创业板指单日跌 12.5%，是近 12 年最大单日跌幅——这是一次典型的普跌。</div>
+<div class="layers">
+  <div class="layer"><span class="l-badge fact">已确认事实</span><span class="l-txt">创业板指当日收跌 12.5%，成交额是近 20 日均值的 1.8 倍；我们跟踪的板块全部收跌。</span></div>
+  <div class="layer"><span class="l-badge signal">相关信号</span><span class="l-txt">隔夜外盘同步走弱，流动性偏紧——但「相关」不等于「因果」。</span></div>
+  <div class="layer"><span class="l-badge unknown">我们不知道</span><span class="l-txt">检索当日新闻与公告，没有找到官方确认的单一触发事件，所以不下「就是因为 XX」的结论。</span></div>
+</div>`;
+
+const CHATS = [
+  { title:"今天科技股跌这么多，怎么了？", time:"刚刚",
+    turns:[{q:"今天科技股跌这么多，怎么了？", stages:["正在理解你的问题…","正在查数据…","分析师「市场」分析中…","多空正在辩论…","经理正在汇总结论…","正在生成图表…"], intent:{c:"intent-market",l:"识别：市场事件"}, html:EVENT_HTML}] },
+  { title:"意图识别演示（混问）", time:"今天 09:15",
+    turns:[
+      {q:"你好", intent:{c:"intent-chit",l:"识别：寒暄"}, html:HELLO_HTML},
+      {q:"珠穆朗玛峰多高", intent:{c:"intent-chit",l:"识别：通用知识"}, html:QOMOLANGMA_HTML},
+      {q:"今天大盘怎么样", intent:{c:"intent-market",l:"识别：市场事件"}, html:EVENT_HTML},
+      {q:"600519 这只怎么样？", intent:{c:"intent-stock",l:"识别：个股分析"}, html:STOCK_HTML},
+    ] },
+  { title:"600519 这只怎么样？", time:"今天 10:24",
+    turns:[{q:"600519 这只怎么样？", stages:["正在理解你的问题…","正在查数据…","分析师「基本面」分析中…","分析师「公告」分析中…","分析师「技术」分析中…","多空正在辩论…","经理正在汇总结论…","正在生成图表…"], intent:{c:"intent-stock",l:"识别：个股分析"}, html:STOCK_HTML}] },
+  { title:"我手上有10万该怎么分配？", time:"昨天 16:02",
+    turns:[{q:"我手上有10万该怎么分配？", stages:["正在理解你的问题…","正在组织语言…"], intent:{c:"intent-alloc",l:"识别：资产配置"}, html:ALLOC_HTML}] },
+  { title:"时间解析演示（昨天/前天/具体日期）", time:"今天 08:40",
+    turns:[
+      {q:"昨天大盘怎么样", intent:{c:"intent-market",l:"识别：市场事件"}, html:TIME1_HTML},
+      {q:"前天科技板块怎么样", intent:{c:"intent-market",l:"识别：市场事件"}, html:TIME2_HTML},
+      {q:"2025年4月7日创业板为什么跌", intent:{c:"intent-market",l:"识别：市场事件"}, html:TIME3_HTML},
+    ] },
+  { title:"给我推荐一只会涨的股票", time:"昨天 15:40",
+    turns:[{q:"给我推荐一只会涨的股票", stages:["正在理解你的问题…"], intent:{c:"intent-refuse",l:"越界 · 拒答"}, html:REFUSE_HTML}] },
+];
+
+/* ── 渲染 ── */
+function bar(name,val,i){
+  const x=55+i*90,w=70,base=200,h=Math.abs(val)*28;
+  const color=val<0?"#c0392b":"#1e8e3e";
+  return `<rect x="${x}" y="${base-h}" width="${w}" height="${h}" fill="${color}" rx="3"/><text x="${x+w/2}" y="${base+15}" font-size="11" text-anchor="middle" fill="#6b7280">${name}</text><text x="${x+w/2}" y="${base-h-6}" font-size="11" text-anchor="middle" fill="${color}">${val>0?'+':''}${val}%</text>`;
+}
+function drawdown(){const p=[[40,180],[120,130],[200,90],[280,70],[360,120],[450,150],[540,135],[590,120]];return p.map((x,i)=>(i?'L':'M')+x[0]+','+x[1]).join(' ');}
+function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+function scroll(){const t=$("#thread");requestAnimationFrame(()=>t.scrollTop=t.scrollHeight)}
+
+function addUser(text){const d=document.createElement('div');d.className='msg user';d.innerHTML='<div class="body"></div>';d.querySelector('.body').textContent=text;inner.appendChild(d);scroll();}
+function addAI(html,intent){
+  const d=document.createElement('div');d.className='msg ai';
+  const badge=intent?`<span class="intent ${intent.c}">${esc(intent.l)}</span>`:'';
+  d.innerHTML=`<div class="body"><div class="who"><span class="dot"></span>PlainTrade${badge}</div>${html}</div>`;
+  inner.appendChild(d);scroll();bindTerms(d);return d;
+}
+function thinking(label){const d=document.createElement('div');d.className='msg ai';d.innerHTML=`<div class="body"><div class="who"><span class="dot"></span>PlainTrade</div><div class="thinking"><span class="dots"><i></i><i></i><i></i></span><span>${esc(label)}…</span></div></div>`;inner.appendChild(d);scroll();return d;}
+function updateThinking(el,l){const s=el.querySelector('.thinking span:last-child');if(s)s.textContent=l+'…';scroll();}
+
+/* ── 对话状态：预置历史 + 动态新建，按时间倒序（最新在上）── */
+let chats = CHATS.map((c, i) => ({...c, id:'p'+i, ts:[500,300,400,200,250,100][i]}));
+let currentId = 'p1';                 // 默认打开「意图识别演示」
+
+function findChat(id){ return chats.find(c => c.id === id); }
+
+function renderHistory(){
+  const h=$("#history");h.innerHTML='';
+  [...chats].sort((a,b)=>b.ts-a.ts).forEach(c=>{
+    const d=document.createElement('div');
+    d.className='h-item'+(c.id===currentId?' active':'');
+    d.onclick=()=>{currentId=c.id;renderChat(c.id);};
+    d.innerHTML=`${esc(c.title)}<span class="h-time">${esc(c.time)} · ${c.turns.length} 轮</span>`;
+    h.appendChild(d);
+  });
+}
+
+/* 历史：点进去直接显示完整对话（不重新播放动画） */
+function renderChat(id){
+  const chat=findChat(id);if(!chat)return;
+  inner.innerHTML='';
+  chat.turns.forEach((t,idx)=>{
+    addUser(t.q);
+    addAI(t.html,t.intent);
+    if(idx<chat.turns.length-1){const d=document.createElement('div');d.className='divider';d.innerHTML='<span>追问</span>';inner.appendChild(d);}
+  });
+  currentId=id;renderHistory();
+}
+
+function newChat(){
+  currentId=null;inner.innerHTML='';renderHistory();closeClarify();
+}
+
+/* 第一次提问：没有当前对话就新建；继续提问则把当前对话顶到最上 */
+function startChat(title){
+  if(currentId===null){
+    const c={id:'c'+Date.now(),title,time:"刚刚",turns:[],ts:Date.now()};
+    chats.push(c);currentId=c.id;
+  } else {
+    const c=findChat(currentId);c.ts=Date.now();c.time="刚刚";
+  }
+}
+
+/* ── 反问弹窗（仿 DeepSeek 的追问）── */
+function showClarify(){
+  const box=$("#cmOptions");box.innerHTML='';
+  CLARIFY_OPTIONS.forEach((o,i)=>{
+    const b=document.createElement('button');b.className='cm-opt';
+    b.textContent=o.label;
+    b.onclick=()=>pickClarify(i);
+    box.appendChild(b);
+  });
+  $("#cmInput").value='';
+  $("#clarifyModal").style.display='flex';
+  setTimeout(()=>$("#cmInput").focus(),120);
+}
+function closeClarify(){$("#clarifyModal").style.display='none';}
+function pickClarify(i){closeClarify();runTurn(CLARIFY_OPTIONS[i].turn);}
+function submitClarify(){
+  const v=$("#cmInput").value.trim();if(!v)return;
+  closeClarify();
+  $("#input").value=v;   // 形成提示词显示在主输入框
+  send(true);            // 跳过反问，直接给回答
+}
+// 弹窗内输入框回车发送
+$("#cmInput").addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();submitClarify();}});
+
+/* 播一轮对话（气泡/反问选项共用） */
+function runTurn(t){
+  if(!t)return;
+  startChat(t.q);
+  findChat(currentId).turns.push({q:t.q,html:t.html,intent:t.intent});
+  renderHistory();
+  addUser(t.q);
+  const stages=t.stages||["正在组织语言…"];
+  const ph=thinking(stages[0]);let s=0;
+  const timer=setInterval(()=>{
+    s++;
+    if(s<stages.length){updateThinking(ph,stages[s]);return;}
+    clearInterval(timer);setTimeout(()=>{ph.remove();addAI(t.html,t.intent);},180);
+  },330);
+}
+function streamDemo(i){runTurn(CHIP_DEMOS[i]);}
+
+function send(skipClarify){
+  const input=$("#input");const q=input.value.trim();if(!q)return;
+  input.value='';closeClarify();
+  startChat(q);
+  // 模糊问题 → 反问弹窗（弹窗里输入的内容 skipClarify=true，不再反问）
+  if(!skipClarify && /(帮我|给我|分析|看看|怎么样|如何|哪个)/.test(q) && !/\d{6}/.test(q) && q.length<=12 && !/推荐|会涨|买|卖|抄底/.test(q)){
+    findChat(currentId).turns.push({q,html:CLARIFY_HTML,intent:{c:"intent-clarify",l:"识别：问题模糊 · 反问"}});
+    renderHistory();
+    addUser(q);
+    const ph=thinking("正在判断问题是否清晰…");
+    setTimeout(()=>{ph.remove();showClarify();},700);
+    return;
+  }
+  let html,intent;
+  if(/推荐|会涨|买|卖|抄底/.test(q)){html=REFUSE_HTML;intent={c:"intent-refuse",l:"越界 · 拒答"};}
+  else{html=`<div class="oneliner">好的，我来看看「${esc(q)}」。</div><div style="font-size:13.5px;line-height:1.85;margin-top:6px;color:var(--muted)">这是演示版：真实系统会在这里跑完整的多 agent 流程——路由分类 → 三个分析师分析 → 多空辩论 → 经理汇总 → 说人话 → 按需出图。</div>`;intent={c:"intent-chit",l:"识别：演示"};}
+  findChat(currentId).turns.push({q,html,intent});
+  renderHistory();
+  addUser(q);
+  const ph=thinking("正在理解你的问题…");
+  setTimeout(()=>{ph.remove();addAI(html,intent);},900);
+}
+
+/* ── 交互 ── */
+function toggleCites(btn){const c=btn.nextElementSibling;c.classList.toggle('open');btn.textContent=(c.classList.contains('open')?'▾ ':'▸ ')+btn.textContent.replace(/^[▸▾]\s*/,'');}
+function bindTerms(root){
+  root.querySelectorAll('.term').forEach(t=>{
+    t.addEventListener('click',e=>{
+      e.stopPropagation();const k=t.dataset.term,g=GLOSSARY[k];if(!g)return;
+      const p=$("#popover");p.querySelector('#pv-term').textContent=k;p.querySelector('#pv-plain').textContent=g.plain;p.querySelector('#pv-analogy').textContent=g.analogy?'打个比方：'+g.analogy:'';
+      const r=t.getBoundingClientRect();p.style.display='block';
+      let x=r.left,y=r.bottom+8;if(x+300>innerWidth)x=innerWidth-310;if(y+160>innerHeight)y=r.top-160;
+      p.style.left=x+'px';p.style.top=y+'px';
+    });
+  });
+}
+document.addEventListener('click',e=>{if(!e.target.closest('.term'))$("#popover").style.display='none';});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$("#popover").style.display='none';closeClarify();}});
+
+// 输入框回车发送
+$("#input").addEventListener('keydown',e=>{
+  if(e.key==='Enter' && !e.shiftKey){e.preventDefault();send();}
+});
+
+/* ── PPT 模式 ── */
+let curSlide = 0;
+const SLIDES = [...document.querySelectorAll('.slide')];
+function showSlide(i){
+  SLIDES.forEach((s,idx)=>s.classList.toggle('active',idx===i));
+  $("#slideNum").textContent = (i+1)+' / '+SLIDES.length;
+  curSlide = i;
+}
+function nextSlide(){ if(curSlide<SLIDES.length-1) showSlide(curSlide+1); }
+function prevSlide(){ if(curSlide>0) showSlide(curSlide-1); }
+let pptMode = false;
+function toggleView(){
+  pptMode = !pptMode;
+  $("#slides").classList.toggle('show',pptMode);
+  $("#viewToggle").textContent = pptMode ? '💬 演示' : '📊 PPT';
+}
+function toggleFullscreen(){
+  if(document.fullscreenElement){
+    document.exitFullscreen();
+  } else {
+    document.documentElement.requestFullscreen();
+  }
+}
+document.addEventListener('fullscreenchange',()=>{
+  $("#fsToggle").textContent = document.fullscreenElement ? '⛶ 退出全屏' : '⛶ 全屏';
+});
+document.addEventListener('keydown',e=>{
+  if(!pptMode) return;
+  if(e.key==='ArrowRight') nextSlide();
+  if(e.key==='ArrowLeft') prevSlide();
+  if(e.key==='Escape') toggleView();
+});
+
+/* ── 初始化 ── */
+renderHistory();
+renderChat(currentId);
+</script>
+</body>
+</html>

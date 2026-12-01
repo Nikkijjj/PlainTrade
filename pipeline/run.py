@@ -8,6 +8,7 @@ D-03：链路首次打通。质量可以差，但不能抛异常；任一 node �
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from adapt import chart, render, summarize
@@ -18,8 +19,10 @@ from contracts.brief import ChartBlock, PlainBrief, WhyPoint
 from data import db, refresh
 from guardrails.escalation import check as escalation_check
 from observability.trace import current_run_id, new_run_id, span
-from pipeline.research import chart_data, chit_chat_brief, indicators, research
+from pipeline.research import (allocation_brief, chart_data, chit_chat_brief,
+                               indicators, research)
 from pipeline.tasks import TASKS
+from pipeline.time_resolve import resolve_as_of, resolve_news_since
 
 
 def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
@@ -31,9 +34,13 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
     new_run_id()
     emit("router", "正在理解你的问题…")
 
+    # 解析用户话里的时间（"昨天/前天/X月X日"）→ 精确 as_of
+    as_of = resolve_as_of(user_text, as_of)
+
     with span("refresh"):
         if settings.mode == "live":
-            refresh.ensure_fresh(["news", "prices", "index"], verbose=False)
+            refresh.ensure_fresh(["news", "prices", "index", "board"],
+                                 verbose=False, as_of=as_of)
 
     with span("router"):
         r = route(user_text, as_of=as_of)
@@ -44,6 +51,11 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         emit("reply", "正在回复…")
         return chit_chat_brief(user_text, as_of)
 
+    # allocation_literacy 短路：配置科普，不取数、不调分析师
+    if r.task == "allocation_literacy":
+        emit("reply", "正在回复…")
+        return allocation_brief(user_text, as_of)
+
     emit("fetch", "正在查数据…")
     with span("fetch"):
         docs = db.asof_docs(r.code, as_of, k=10) if (tpl.needs_docs and r.code) else []
@@ -51,15 +63,41 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
                if (tpl.needs_financials and r.code) else {})
         val = db.asof_valuation(r.code, as_of) if r.code else {}
         ind = indicators(r.code, as_of) if r.code else {}
+        # market_event：拉市场数据（指数 / 板块 / 新闻 / 公告），不依赖股票代码
+        market_index = db.asof_index(as_of) if r.task == "market_event" else []
+        market_boards = (db.board_pct_changes(as_of, k=8)
+                         if r.task == "market_event" else [])
+        _since = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=60)
+                  ).strftime("%Y-%m-%d") if r.task == "market_event" else None
+        # 新闻查询窗口：跟着用户的时间表达走（今天→3天 / 最近→14天）
+        _news_since = (resolve_news_since(user_text, as_of)
+                       if r.task == "market_event" else None)
+        market_news = (db.news_since(_news_since, k=30)
+                       if r.task == "market_event" else [])
+        market_announcements = (db.search_docs(user_text, as_of, k=5, since=_since)
+                                if r.task == "market_event" else [])
+
+    # evidence_ids：分析师可引用的全部证据（个股公告 + 市场数据）
+    evidence_ids = [d["art_code"] for d in docs]
+    if r.task == "market_event":
+        evidence_ids += [f"index:{x['secid']}" for x in market_index]
+        evidence_ids += [f"board:{b['board_code']}" for b in market_boards]
+        evidence_ids += [f"news:{i}" for i in range(len(market_news))]
+        evidence_ids += [d["doc_id"] for d in market_announcements]
 
     # analysts（skip on fail）→ debate（skip）→ manager（no_view 兜底）
     emit("analysts", "三个分析师正在分析…")
     try:
         with span("analysts"):
             argdoc = research({"task": r.task, "code": r.code, "as_of": as_of,
+                               "question": user_text,
                                "docs": docs, "financials": fin, "valuation": val,
                                "indicators": ind,
-                               "evidence_ids": [d["art_code"] for d in docs],
+                               "market_index": market_index,
+                               "market_boards": market_boards,
+                               "market_news": market_news,
+                               "market_announcements": market_announcements,
+                               "evidence_ids": evidence_ids,
                                "on_event": emit})
     except Exception as e:                          # noqa: BLE001
         argdoc = ArgDoc(task=r.task, code=r.code, as_of=as_of,

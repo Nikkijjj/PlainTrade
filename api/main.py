@@ -12,6 +12,7 @@ import base64
 import json as _json
 import queue as _queue
 import threading as _threading
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -25,7 +26,26 @@ from config.settings import settings
 
 CST = timezone(timedelta(hours=8))
 FRONTEND = frontend_dir()
-app = FastAPI(title="PlainTrade", version="0.1.0")
+
+
+def _warmup() -> None:
+    """live 模式启动预热：后台抓今天的数据，失败不崩（前端会显示旧数据日期）。"""
+    try:
+        from data import refresh
+        refresh.ensure_fresh(["news", "prices", "index", "board",
+                              "announcements", "financials"], verbose=False)
+    except Exception:                               # noqa: BLE001
+        pass
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if settings.mode == "live":
+        _threading.Thread(target=_warmup, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="PlainTrade", version="0.1.0", lifespan=lifespan)
 
 
 class AskRequest(BaseModel):
@@ -81,7 +101,9 @@ def _inline_images(brief) -> None:
 
 @app.get("/api/health")
 def health() -> dict:
+    from data import db
     return {"ok": True, "mode": settings.mode, "as_of": _now_as_of(),
+            "latest_date": db.latest_data_date(),
             "db": str(settings.db_path), "db_exists": Path(settings.db_path).exists()}
 
 

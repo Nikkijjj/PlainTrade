@@ -163,3 +163,34 @@ def fill_industries(sess) -> dict[str, str]:
             time.sleep(DELAY)
         c.commit()
     return out
+
+
+def load_board_daily(sess, start: str, end: str):
+    """增量刷新 board_daily：对已有板块抓 [start, end] 窗口行情，幂等 upsert。
+
+    给 live 模式用——"今天科技板块怎么样"需要当天的板块行情。
+    """
+    with db.connect() as c:
+        codes = [r["board_code"] for r in c.execute("SELECT board_code FROM boards")]
+    if not codes:
+        return [], start, end
+    rows: list[dict] = []
+    with db.connect(readonly=False) as c:
+        for code in codes:
+            try:
+                kl = em_quote.fetch_kline(sess, em_board.secid_of_board(code),
+                                          start, end, "none")
+            except Exception:                       # noqa: BLE001
+                time.sleep(DELAY)
+                continue
+            prev = None
+            for r in kl:
+                pct = None if prev in (None, 0) else round((r["close"] / prev - 1) * 100, 2)
+                c.execute("INSERT OR REPLACE INTO board_daily"
+                          "(board_code,date,close,pct_chg,amount) VALUES (?,?,?,?,?)",
+                          (code, r["date"], r["close"], pct, r["amount"]))
+                prev = r["close"]
+                rows.append({"board_code": code, "date": r["date"]})
+            c.commit()
+            time.sleep(DELAY)
+    return rows, start, end
