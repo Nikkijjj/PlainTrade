@@ -39,6 +39,20 @@ class Claim(BaseModel):
     evidence: list[str] = Field(default_factory=list)
 
 
+def publish_before(publish_time: str, as_of: str) -> bool:
+    """证据是否早于 as_of。
+
+    live（as_of 是时刻 'YYYY-MM-DD HH:MM:SS'）：比较完整时间戳。
+    replay（as_of 是日期 'YYYY-MM-DD'）：同日证据算未来（当天不可见）。
+    """
+    live = len(as_of.strip()) > 10
+    if live:
+        pt = (publish_time if len(publish_time) > 10
+              else publish_time[:10] + " 23:59:59")
+        return pt < as_of
+    return publish_time[:10] < as_of[:10]
+
+
 class ArgDoc(BaseModel):
     task: Literal["market_event", "stock_outlook", "allocation_literacy"]
     code: str | None = None
@@ -56,12 +70,11 @@ class ArgDoc(BaseModel):
 
     @model_validator(mode="after")
     def _no_leakage(self) -> "ArgDoc":
-        """保守时间规则：与 as_of 同日或更晚的证据一律视为泄漏。"""
-        as_of_day = self.as_of[:10]
+        """时间规则：证据必须早于 as_of。live 比时间戳，replay 比日期。"""
         for e in self.evidence:
-            if e.publish_time[:10] >= as_of_day:
+            if not publish_before(e.publish_time, self.as_of):
                 raise ValueError(
-                    f"证据 {e.id} 的 publish_time={e.publish_time} 不早于 as_of={as_of_day}，属未来信息"
+                    f"证据 {e.id} 的 publish_time={e.publish_time} 不早于 as_of={self.as_of}，属未来信息"
                 )
         return self
 

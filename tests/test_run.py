@@ -29,3 +29,14 @@ def test_run_chit_chat_llm_failure_falls_back(monkeypatch: pytest.MonkeyPatch) -
     b = run("珠穆朗玛峰多高", "2025-01-04")
     assert b.task == "chit_chat"
     assert "PlainTrade" in b.one_liner
+
+
+def test_run_allocation_short_circuit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """钱怎么放：不跑分析师，走配置科普短路。"""
+    monkeypatch.setattr("pipeline.run.route",
+                        lambda user_text, as_of=None: RouteResult(task="allocation_literacy", as_of=as_of))
+    monkeypatch.setattr("llm.structured.complete",
+                        lambda prompt_name, **kw: '{"one_liner":"先看目标期限","points":["分散化","风险匹配"]}')
+    b = run("我手上有10万怎么分", "2025-01-04")
+    assert b.task == "allocation_literacy"
+    assert [w.point for w in b.why] == ["分散化", "风险匹配"]

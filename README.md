@@ -51,8 +51,8 @@ cp .env.example .env              # Windows 用 copy；然后填 DEEPSEEK_API_KE
 
 ### 3. 拿数据（clone 下来就有）
 
-仓库里带了一份数据快照 `data_files/plantrade.db`（约 55 MB，2023-01 ~ 2025-06，
-含财报正文 + 板块）。clone 后先校验完整性：
+仓库里带了一份数据快照 `data_files/plantrade.db`（约 55 MB，回放快照 2023-01 ~ 2025-06，
+含财报正文 + 板块；live 模式会按 as_of 按需追加最新数据）。clone 后先校验完整性：
 
 ```bash
 python -m scripts.db_manifest --verify
@@ -135,7 +135,7 @@ ui → pipeline → agents / adapt / guardrails → tools / research / data → 
 | 公告 | ✅ 2,816 条标题 + 财报正文 93% | 事实性结论的**唯一证据源**（财报正文经巨潮 PDF） |
 | 财务 | ✅ 800 行 / 20 期，带实际披露日 | 营收增速、PE/PB |
 | 板块 | ✅ 8 板块 / 4,808 行情 / 340 成分 | 事件场景的板块图 |
-| 新闻 | ❌ 0（回放模式正常为空） | 仅近端，**不进历史证据链** |
+| 新闻 | ✅ 20+（live 已抓，回放为空） | 仅近端，**不进历史证据链** |
 
 数据来源：东方财富公开网页接口（行情/财务/公告列表等）+ 巨潮资讯（公告正文 PDF）。抓取已限速。
 接口细节、坑、恢复步骤见 **[数据文档](docs/数据状态.md)**（数据部分的唯一真相源）。

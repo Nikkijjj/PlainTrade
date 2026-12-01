@@ -18,6 +18,12 @@ def plan(argdoc) -> ChartSpec:
                          reason="无明确结论，不出图（避免视觉暗示方向）")
 
     if argdoc.task == "market_event":
+        # 聚焦某个指数（上证/创业板）→ 画指数走势线；否则画板块对比柱状图
+        focus = argdoc.audit.get("market_focus")
+        if focus and focus.get("type") == "index":
+            return ChartSpec(decision=ChartDecision.EMIT, need_type=NeedType.TREND,
+                             data_ref=f"index_series:{focus['secid']}",
+                             caption=f"{focus['name']}近一月走势")
         return ChartSpec(decision=ChartDecision.EMIT, need_type=NeedType.ATTRIBUTION,
                          data_ref="board_pct_changes",
                          caption="当日各板块涨跌幅（按幅度排序）")
