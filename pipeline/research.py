@@ -190,13 +190,19 @@ def indicators(code: str, as_of: str) -> dict:
 
 
 def chart_data(spec, code: str | None, as_of: str) -> dict:
-    """按 spec.data_ref 取数（渲染层不碰 DB）。"""
+    """按 spec.data_ref 取数（渲染层不碰 DB）。走势只取近期，不放全历史。"""
+    from datetime import date, timedelta
+    as_of_day = date.fromisoformat(as_of[:10])
     if spec.data_ref.startswith("series:") and code:
-        df = db.series(code, "2023-01-01", as_of[:10], adj="qfq")
+        # 个股回撤：近一年
+        start = (as_of_day - timedelta(days=365)).isoformat()
+        df = db.series(code, start, as_of[:10], adj="qfq")
         return {"dates": df["date"].tolist(), "close": df["close"].tolist()}
     if spec.data_ref.startswith("index_series:"):
+        # 指数走势：近半年
         secid = spec.data_ref.split(":", 1)[1]
-        df = db.index_series(secid, "2023-01-01", as_of[:10])
+        start = (as_of_day - timedelta(days=180)).isoformat()
+        df = db.index_series(secid, start, as_of[:10])
         return {"dates": df["date"].tolist(), "close": df["close"].tolist()}
     if spec.data_ref == "board_pct_changes":
         rows = db.board_pct_changes(as_of, k=8)
