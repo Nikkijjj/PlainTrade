@@ -33,14 +33,10 @@ def plain_confidence(confidence: float) -> ConfidencePlain:
 
 
 def summarize(argdoc) -> tuple[str, str, ConfidencePlain]:
-    """返回 (one_liner, stance_plain, confidence_plain)。D-03 用确定性实现，
-    D-04（C）再换成 LLM 压缩 + 第二人称短句。"""
-    stance_plain = STANCE_PLAIN.get(argdoc.stance, "没有明确看法")
-    conf = plain_confidence(argdoc.confidence)
+    """返回 (one_liner, stance_plain, confidence_plain)。
 
-    if argdoc.stance is Stance.NO_VIEW or not argdoc.claims:
-        one_liner = "证据不够，我们先不下结论"
-    else:
-        first = argdoc.claims[0].text.strip()
-        one_liner = first if len(first) <= 30 else first[:29] + "…"
-    return one_liner, stance_plain, conf
+    产品决策：全项目不再显示 stance（谨慎偏乐观）/ 把握程度，只给事实或结论（one_liner）。
+    """
+    if not argdoc.claims:
+        return "证据不够，我们先不下结论", "", ConfidencePlain(value="", anchor="")
+    return argdoc.claims[0].text.strip(), "", ConfidencePlain(value="", anchor="")

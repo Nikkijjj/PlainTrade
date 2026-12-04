@@ -200,9 +200,13 @@ function renderBrief(b) {
   const g = b.glossary || [];
   const parts = [];
   parts.push(`<p class="lead">${withGlossary(b.one_liner, g)}</p>`);
-  parts.push(`<div><span style="font-size:15px;font-weight:700;color:var(--navy)">${esc(b.stance_plain)}</span>
-    <div class="conf"><span>把握程度</span><b>${esc(b.confidence_plain.value)}</b></div>
-    <span class="anchor">${esc(b.confidence_plain.anchor)}</span></div>`);
+  // 行情快报（market_event）没有 stance/置信度，不渲染这块
+  const has_stance = b.stance_plain || (b.confidence_plain && b.confidence_plain.value);
+  if (has_stance) {
+    parts.push(`<div><span style="font-size:15px;font-weight:700;color:var(--navy)">${esc(b.stance_plain || '')}</span>
+      <div class="conf"><span>把握程度</span><b>${esc((b.confidence_plain || {}).value || '')}</b></div>
+      <span class="anchor">${esc((b.confidence_plain || {}).anchor || '')}</span></div>`);
+  }
 
   if ((b.why || []).length) {
     parts.push('<div class="why">');

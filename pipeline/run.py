@@ -115,23 +115,34 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         spec = chart.plan(argdoc) if settings.chart_enabled else None
 
     blocks: list[ChartBlock] = []
-    if spec:
+    # skip → 不加 block，前端不显示"这次不出图"的空块
+    if spec and spec.decision.value == "emit":
         with span("render"):
-            if spec.decision.value == "emit":
-                try:
-                    png = render.render(spec, chart_data(spec, r.code, as_of),
-                                        Path("data_files/charts"))
-                    blocks.append(ChartBlock(spec=spec, image_path=str(png)))
-                except Exception:                   # noqa: BLE001  出图失败=无图，不崩
-                    blocks.append(ChartBlock(spec=spec, image_path=""))
-            else:
+            try:
+                png = render.render(spec, chart_data(spec, r.code, as_of),
+                                    Path("data_files/charts"))
+                blocks.append(ChartBlock(spec=spec, image_path=str(png)))
+            except Exception:                       # noqa: BLE001  出图失败=无图，不崩
                 blocks.append(ChartBlock(spec=spec, image_path=""))
 
     # 越界拦截（轻量：命中则明确拒答 + 提醒）
     escalated = escalation_check(user_text)
-    not_do = ["这不是让你买或卖。"]
-    if escalated:
-        not_do.append("你问的属于买卖操作，我给不出不越界的答案，判断留给你。")
+    # market_event 是"行情快报"，不套观点框架：不要"什么情况下会错/你不该做的事"
+    if r.task == "market_event":
+        change_mind: list[str] = []
+        not_do: list[str] = []
+    else:
+        change_mind = argdoc.invalidation_conditions
+        not_do = ["这不是让你买或卖。"]
+        if escalated:
+            not_do.append("你问的属于买卖操作，我给不出不越界的答案，判断留给你。")
+
+    # 依据：只列出被 claim 实际引用的证据；若都为空，退回只列指数（永远相关）
+    used_ids = {eid for c in argdoc.claims for eid in c.evidence}
+    if used_ids:
+        cited = [e for e in argdoc.evidence if e.id in used_ids]
+    else:
+        cited = [e for e in argdoc.evidence if e.id.startswith("index:")]
 
     return PlainBrief(
         task=r.task,
@@ -140,10 +151,10 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         confidence_plain=conf,
         why=[WhyPoint(point=c.text, evidence=c.evidence) for c in argdoc.claims[:3]],
         charts=blocks,
-        what_would_change_our_mind=argdoc.invalidation_conditions,
+        what_would_change_our_mind=change_mind,
         what_you_should_not_do=not_do,
         glossary=[],
-        citations=[e.source for e in argdoc.evidence],
+        citations=[e.source for e in cited],
         audit={"run_id": current_run_id(), "mode": settings.mode, "as_of": as_of,
                "task": r.task, "stance": argdoc.stance.value,
                "claims": len(argdoc.claims), "evidence": len(argdoc.evidence),
