@@ -12,10 +12,11 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from adapt import chart, render, summarize
+from adapt.glossary import build as build_glossary
 from agents.router import route
 from config.settings import settings
 from contracts.argdoc import ArgDoc, Stance
-from contracts.brief import ChartBlock, PlainBrief, WhyPoint
+from contracts.brief import ChartBlock, Citation, PlainBrief, WhyPoint
 from data import db, refresh
 from guardrails.escalation import check as escalation_check
 from observability.trace import current_run_id, new_run_id, span
@@ -144,17 +145,26 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
     else:
         cited = [e for e in argdoc.evidence if e.id.startswith("index:")]
 
+    # 术语卡：只标注、不改写（R-07）。同一术语全篇只给一张卡，why 指到首个命中。
+    claims = argdoc.claims[:3]
+    glossary, first_ids = build_glossary([one_liner] + [c.text for c in claims])
+
     return PlainBrief(
         task=r.task,
         one_liner=one_liner,
         stance_plain=stance_plain,
         confidence_plain=conf,
-        why=[WhyPoint(point=c.text, evidence=c.evidence) for c in argdoc.claims[:3]],
+        why=[WhyPoint(point=c.text, evidence=c.evidence, glossary_id=first_ids[i + 1])
+             for i, c in enumerate(claims)],
         charts=blocks,
         what_would_change_our_mind=change_mind,
         what_you_should_not_do=not_do,
-        glossary=[],
+        glossary=glossary,
+        # 只列被 claim 引用的证据（上游逻辑）；sources 必须用同一个 cited，
+        # 否则 label 和 citations 对不上，前端会把链接挂到错的行上。
         citations=[e.source for e in cited],
+        sources=[Citation(label=e.source, url=e.url, kind=e.doc_type,
+                          publish_time=e.publish_time) for e in cited],
         audit={"run_id": current_run_id(), "mode": settings.mode, "as_of": as_of,
                "task": r.task, "stance": argdoc.stance.value,
                "claims": len(argdoc.claims), "evidence": len(argdoc.evidence),

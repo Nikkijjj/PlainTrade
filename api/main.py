@@ -21,8 +21,10 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse  # t
 from fastapi.staticfiles import StaticFiles  # type: ignore[import-not-found]
 from pydantic import BaseModel  # type: ignore[import-not-found]
 
+from api.sessions import router as sessions_router
 from config.paths import frontend_dir
 from config.settings import settings
+from memory import chat_store
 
 CST = timezone(timedelta(hours=8))
 FRONTEND = frontend_dir()
@@ -46,11 +48,13 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="PlainTrade", version="0.1.0", lifespan=lifespan)
+app.include_router(sessions_router)      # D-24：/api/sessions 列表/详情/删除
 
 
 class AskRequest(BaseModel):
     query: str
     as_of: str | None = None
+    session_id: str | None = None      # D-24：历史对话靠它在服务端续上
 
 
 def _now_as_of() -> str:
@@ -99,6 +103,25 @@ def _inline_images(brief) -> None:
             block.image_path = _png_data_url(ip)
 
 
+def _resolve_session(sid: str | None) -> str:
+    """带 session_id 就沿用（服务端缺失则补建），否则新开一个。"""
+    if sid:
+        got = chat_store.ensure_session(sid)
+        if got:
+            return got["id"]
+    return chat_store.new_session()["id"]
+
+
+def _save_turn(sid: str, query: str, brief) -> None:
+    """会话落盘失败不能影响这次回答 —— 历史是附加价值，不是主链路。"""
+    try:
+        chat_store.add_turn(sid, "user", query)
+        chat_store.add_turn(sid, "assistant", brief.one_liner,
+                            brief.model_dump(mode="json"))
+    except Exception:                                   # noqa: BLE001
+        pass
+
+
 @app.get("/api/health")
 def health() -> dict:
     from data import db
@@ -115,8 +138,11 @@ def ask(req: AskRequest):
         from pipeline.run import run                       # 延迟导入：避免启动即失败
         brief = run(req.query, as_of=as_of)
         _inline_images(brief)
+        sid = _resolve_session(req.session_id)
+        _save_turn(sid, req.query, brief)
         return JSONResponse({"ok": True, "brief": brief.model_dump(mode="json"),
-                             "as_of": as_of, "mode": settings.mode})
+                             "as_of": as_of, "mode": settings.mode,
+                             "session_id": sid})
     except NotImplementedError as e:
         return JSONResponse({"ok": True, "brief": _mock_brief(req.query),
                              "as_of": as_of, "mode": "mock",
@@ -145,9 +171,11 @@ def ask_stream(req: AskRequest):
             from pipeline.run import run                   # 延迟导入
             brief = run(req.query, as_of=as_of, on_event=on_event)
             _inline_images(brief)
+            sid = _resolve_session(req.session_id)
+            _save_turn(sid, req.query, brief)
             q.put({"type": "brief", "ok": True,
                    "brief": brief.model_dump(mode="json"),
-                   "as_of": as_of, "mode": settings.mode})
+                   "as_of": as_of, "mode": settings.mode, "session_id": sid})
         except Exception as e:                              # noqa: BLE001
             q.put({"type": "error", "error": f"{type(e).__name__}: {e}"})
         finally:

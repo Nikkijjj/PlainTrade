@@ -29,6 +29,18 @@ class ChartBlock(BaseModel):
     image_path: str = ""
 
 
+class Citation(BaseModel):
+    """一条依据的富信息（D-23）。
+
+    `label` 与 `PlainBrief.citations` 里的字符串一一对应，前端按 label 找回 url。
+    `url` 为空表示这条依据没有原文页（自算估值、行情切片），前端渲染成不可点。
+    """
+    label: str
+    url: str = ""
+    kind: str = "announcement"      # announcement / report / news / market_data
+    publish_time: str = ""
+
+
 class PlainBrief(BaseModel):
     task: str
     one_liner: str
@@ -39,5 +51,6 @@ class PlainBrief(BaseModel):
     what_would_change_our_mind: list[str] = Field(default_factory=list)
     what_you_should_not_do: list[str] = Field(default_factory=list)
     glossary: list[GlossaryTerm] = Field(default_factory=list)
-    citations: list[str] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)      # 兼容保留：纯文本投影
+    sources: list[Citation] = Field(default_factory=list)   # 新增：带 url 的富信息
     audit: dict = Field(default_factory=dict)

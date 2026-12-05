@@ -24,6 +24,8 @@ from contracts.tool import ToolCall
 from data import db
 from data.sources.em_finance import quarter_months  # noqa: F401
 from pipeline.tasks import TASKS
+# 工具是「导入即注册」的：不 import 这四个模块，registry 里就是 0 个工具。
+from tools import docs, finance, market, news  # noqa: F401
 from tools.registry import call, describe_all
 
 CST = timezone(timedelta(hours=8))
