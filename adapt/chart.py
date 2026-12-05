@@ -23,7 +23,7 @@ def plan(argdoc) -> ChartSpec:
         if focus and focus.get("type") == "index":
             return ChartSpec(decision=ChartDecision.EMIT, need_type=NeedType.TREND,
                              data_ref=f"index_series:{focus['secid']}",
-                             caption=f"{focus['name']}近一月走势")
+                             caption=f"{focus['name']}近半年走势")
         return ChartSpec(decision=ChartDecision.EMIT, need_type=NeedType.ATTRIBUTION,
                          data_ref="board_pct_changes",
                          caption="当日各板块涨跌幅（按幅度排序）")

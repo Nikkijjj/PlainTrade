@@ -123,8 +123,12 @@ def decide(*, task: str, code: str | None, as_of: str,
     if dangling:
         argdoc.claims = [c for c in argdoc.claims if not set(c.evidence) & dangling]
 
-    # 后置：没有有效 claim / 没有失效条件 → 不能有明确 stance
-    if not argdoc.claims or not argdoc.invalidation_conditions:
+    # 后置：没有有效 claim → 不能有明确 stance
+    if not argdoc.claims:
+        argdoc.stance = Stance.NO_VIEW
+        argdoc.confidence = 0.0
+    # 个股观点必须有失效条件；market_event 是行情快报，不强求失效条件
+    elif task != "market_event" and not argdoc.invalidation_conditions:
         argdoc.stance = Stance.NO_VIEW
         argdoc.confidence = 0.0
     return argdoc
