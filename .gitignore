@@ -17,3 +17,6 @@ _*.py
 data_files/_pytest/
 data_files/_lock/
 .vscode/
+jieba.cache
+pytest-of-*/
+.tmp/

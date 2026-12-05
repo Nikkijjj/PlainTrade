@@ -59,8 +59,43 @@
   .cites-list.open{display:block}
   .cite{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px;color:var(--ink-2)}
   .cite:last-child{border-bottom:0}
-  abbr{border-bottom:1.5px dotted var(--navy-2);color:var(--navy);font-weight:600;
-    cursor:help;text-decoration:none}
+  .cite a{color:var(--navy);text-decoration:none;border-bottom:1px solid rgba(31,59,99,.35)}
+  .cite a:hover{border-bottom-color:var(--navy)}
+  .cite-tag{float:right;font-size:11px;color:var(--muted);border:1px solid var(--line);
+    border-radius:999px;padding:1px 7px;margin-left:8px}
+  .term{border-bottom:1.5px dotted var(--navy-2);cursor:pointer;text-decoration:none;
+    border-radius:2px;padding:0 1px}
+  .term:hover,.term.open{background:#eef3fa}
+  .term:focus-visible{outline:2px solid var(--navy-2);outline-offset:2px}
+  .gcard{position:fixed;z-index:60;width:290px;max-width:calc(100vw - 24px);background:#fff;
+    border:1px solid var(--line);border-radius:12px;padding:12px 14px 13px;text-align:left;
+    box-shadow:0 10px 30px rgba(20,24,29,.16);font-size:13.5px;line-height:1.65;color:var(--ink-2)}
+  .gcard b{display:block;color:var(--navy);font-size:14px;margin-bottom:4px;padding-right:18px}
+  .gcard .an{margin-top:7px;color:var(--muted);font-size:12.5px}
+  .gcard .x{position:absolute;top:6px;right:7px;border:0;background:none;cursor:pointer;
+    color:var(--muted);font-size:16px;line-height:1;padding:2px 5px}
+  /* ── 历史对话（D-24）──────────────────────────── */
+  .nav{display:flex;gap:8px;margin-left:16px}
+  .navbtn{border:1px solid var(--line);background:#fff;color:var(--ink-2);cursor:pointer;
+    font-family:inherit;font-size:12.5px;padding:4px 11px;border-radius:999px}
+  .navbtn:hover{border-color:#c3d4e8;color:var(--navy)}
+  .drawer-mask{position:fixed;inset:0;background:rgba(20,24,29,.28);z-index:70}
+  .drawer{position:fixed;left:0;top:0;bottom:0;width:288px;max-width:86vw;background:#fff;
+    border-right:1px solid var(--line);z-index:71;transform:translateX(-101%);
+    transition:transform .18s ease;display:flex;flex-direction:column;
+    box-shadow:8px 0 28px rgba(20,24,29,.08)}
+  .drawer.open{transform:none}
+  .drawer-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;
+    padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--navy)}
+  .drawer-list{flex:1;overflow-y:auto;padding:8px}
+  .sitem{display:block;width:100%;text-align:left;border:1px solid transparent;background:none;
+    font-family:inherit;font-size:13.5px;color:var(--ink-2);padding:9px 10px;border-radius:9px;
+    cursor:pointer;margin-bottom:2px}
+  .sitem:hover{background:#f4f7fb;border-color:var(--line)}
+  .sitem b{display:block;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;
+    text-overflow:ellipsis}
+  .sitem span{font-size:11.5px;color:var(--muted)}
+  .sitem.empty{color:var(--muted);cursor:default;text-align:center;padding:18px;font-size:13px}
   .skip-note{margin-top:10px;font-size:13px;color:var(--muted)}
   .err{background:#fef2f2;border:1px solid #fbd5d5;color:#b91c1c;border-radius:10px;
     padding:10px 13px;font-size:13.5px}
@@ -89,6 +124,10 @@
 <div class="app">
   <header>
     <div class="brand">PlainTrade<span>帮你看懂市场，不替你决定</span></div>
+    <div class="nav">
+      <button class="navbtn" id="btnNew" type="button">＋ 新对话</button>
+      <button class="navbtn" id="btnHist" type="button">历史</button>
+    </div>
     <div class="mode">
       <span class="badge" id="modeBadge">replay</span>
       <span class="badge" id="asofBadge">as_of —</span>
@@ -119,6 +158,13 @@
   </footer>
 </div>
 
+<div class="drawer-mask" id="drawerMask" hidden></div>
+<aside class="drawer" id="drawer" aria-label="历史对话">
+  <div class="drawer-hd"><b>历史对话</b>
+    <button class="navbtn" id="btnClose" type="button">关闭</button></div>
+  <div class="drawer-list" id="drawerList"></div>
+</aside>
+
 <script src="mock_images.js"></script>
 <script>
 "use strict";
@@ -126,6 +172,7 @@ const $ = (s) => document.querySelector(s);
 const thread = $("#thread"), inner = $("#inner"), input = $("#input"), sendBtn = $("#send");
 const LIVE = location.protocol.startsWith("http");      // 双击打开 => 静态快照模式
 let busy = false;
+let SESSION = localStorage.getItem("pt_session") || null;   // 当前会话（D-24）
 
 /* ── 演示快照：后端未就绪时也能看界面 ─────────────── */
 const MOCK = {
@@ -187,17 +234,98 @@ const MOCK = {
 /* ── 渲染 ───────────────────────────────────────── */
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
-function withGlossary(text, glossary) {
-  let html = esc(text);
-  (glossary || []).forEach(g => {
-    const re = new RegExp(esc(g.term), "g");
-    html = html.replace(re, `<abbr title="${esc(g.plain)}${g.analogy ? "｜" + esc(g.analogy) : ""}">${esc(g.term)}</abbr>`);
-  });
-  return html;
+function escapeRegExp(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+/* 依据链接只放行 http/https：模型或数据里混进 javascript: 也不能变成可点链接 */
+function safeUrl(u) {
+  const s = String(u || "").trim();
+  return /^https?:\/\//i.test(s) ? s : "";
 }
+
+/* 术语卡：只解释词义，不夹带结论或建议。内容一律走 textContent，不拼 HTML。 */
+const GLOSS = Object.create(null);
+let gcardEl = null, gcardFor = null;
+
+function registerGlossary(list) {
+  (list || []).forEach(g => { if (g && g.id) GLOSS[g.id] = g; });
+}
+
+function withGlossary(text, glossary) {
+  const gs = (glossary || []).filter(g => g && g.term);
+  if (!gs.length) return esc(text);
+  const byTerm = new Map(gs.map(g => [g.term, g]));
+  // 长词优先 + 只扫一遍：逐个 replace 会把「总市值」里的「市值」套成嵌套标签
+  const re = new RegExp([...byTerm.keys()].sort((a, b) => b.length - a.length)
+    .map(escapeRegExp).join("|"), "g");
+  let out = "", last = 0, m;
+  while ((m = re.exec(text)) !== null) {
+    const g = byTerm.get(m[0]);
+    out += esc(text.slice(last, m.index));
+    out += `<span class="term" data-gid="${esc(g.id)}" tabindex="0" role="button"` +
+           ` aria-label="术语 ${esc(m[0])}，点开看解释">${esc(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + esc(text.slice(last));
+}
+
+function closeCard() {
+  if (gcardEl) { gcardEl.remove(); gcardEl = null; }
+  if (gcardFor) { gcardFor.classList.remove("open"); gcardFor = null; }
+}
+
+function openCard(el) {
+  const g = GLOSS[el.dataset.gid];
+  if (!g) return;
+  const reopen = gcardFor !== el;
+  closeCard();
+  if (!reopen) return;                       // 再点同一个词 = 关闭
+  const card = document.createElement("div");
+  card.className = "gcard";
+  card.setAttribute("role", "dialog");
+  const title = document.createElement("b");
+  title.textContent = g.term;
+  const plain = document.createElement("div");
+  plain.textContent = g.plain || "";
+  card.append(title, plain);
+  if (g.analogy) {
+    const an = document.createElement("div");
+    an.className = "an";
+    an.textContent = "打个比方：" + g.analogy;
+    card.append(an);
+  }
+  const x = document.createElement("button");
+  x.className = "x"; x.type = "button"; x.textContent = "×";
+  x.setAttribute("aria-label", "关闭解释");
+  x.addEventListener("click", closeCard);
+  card.append(x);
+  document.body.append(card);
+
+  const r = el.getBoundingClientRect();
+  const left = Math.min(Math.max(8, r.left), innerWidth - card.offsetWidth - 8);
+  let top = r.bottom + 8;
+  if (top + card.offsetHeight > innerHeight - 8) top = Math.max(8, r.top - card.offsetHeight - 8);
+  card.style.left = left + "px";
+  card.style.top = top + "px";
+  gcardEl = card; gcardFor = el; el.classList.add("open");
+}
+
+/* 三种关闭方式都要有：点外部 / Esc / 再点该词 */
+document.addEventListener("click", (e) => {
+  const term = e.target.closest(".term");
+  if (term) { openCard(term); return; }
+  if (gcardEl && !e.target.closest(".gcard")) closeCard();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeCard(); return; }
+  const term = e.target.closest && e.target.closest(".term");
+  if (term && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openCard(term); }
+});
+window.addEventListener("scroll", closeCard, {passive: true});
+window.addEventListener("resize", closeCard, {passive: true});
 
 function renderBrief(b) {
   const g = b.glossary || [];
+  registerGlossary(g);
   const parts = [];
   parts.push(`<p class="lead">${withGlossary(b.one_liner, g)}</p>`);
   parts.push(`<div><span style="font-size:15px;font-weight:700;color:var(--navy)">${esc(b.stance_plain)}</span>
@@ -227,15 +355,27 @@ function renderBrief(b) {
 
   if ((b.what_would_change_our_mind || []).length) {
     parts.push(`<div class="mind"><b>什么情况下我们会错</b><br/>` +
-      b.what_would_change_our_mind.map(x => "· " + esc(x)).join("<br/>") + "</div>");
+      b.what_would_change_our_mind.map(x => "· " + withGlossary(x, g)).join("<br/>") + "</div>");
   }
   if ((b.what_you_should_not_do || []).length) {
     parts.push(`<div class="mind"><b>你不该做的事</b><br/>` +
       b.what_you_should_not_do.map(x => "· " + esc(x)).join("<br/>") + "</div>");
   }
   if ((b.citations || []).length) {
+    // D-23：citations 是纯文本，sources 才带 url；按 label 对齐，没有 url 的不可点
+    const byLabel = new Map((b.sources || []).map(s => [s.label, s]));
+    const rows = b.citations.map(c => {
+      const s = byLabel.get(c);
+      const url = s ? safeUrl(s.url) : "";
+      if (!url) {
+        const tag = s && s.kind === "market_data" ? "数据计算" : "无原文";
+        return `<div class="cite">${esc(c)}<span class="cite-tag">${tag}</span></div>`;
+      }
+      return `<div class="cite"><a href="${esc(url)}" target="_blank"
+        rel="noopener noreferrer">${esc(c)} ↗</a></div>`;
+    }).join("");
     parts.push(`<div class="cites"><button class="cites-btn">▸ ${b.citations.length} 条依据</button>
-      <div class="cites-list">${b.citations.map(c => `<div class="cite">${esc(c)}</div>`).join("")}</div></div>`);
+      <div class="cites-list">${rows}</div></div>`);
   }
   return parts.join("");
 }
@@ -274,10 +414,93 @@ function updateThinking(el, label) {
   scrollDown();
 }
 
+/* ── 历史对话（D-24）：左侧列表，新建 / 切换 / 继续 ──
+   历史只用于回放，不回喂 prompt（避免污染 as_of 与证据链）。 */
+const WELCOME = inner.innerHTML;          // 初始欢迎语，新建对话时还原
+
+function setSession(sid) {
+  SESSION = sid || null;
+  if (SESSION) localStorage.setItem("pt_session", SESSION);
+  else localStorage.removeItem("pt_session");
+}
+
+function openDrawer() {
+  $("#drawerMask").hidden = false;
+  $("#drawer").classList.add("open");
+  loadSessions();
+}
+function closeDrawer() {
+  $("#drawerMask").hidden = true;
+  $("#drawer").classList.remove("open");
+}
+
+function fmtTime(iso) {
+  const t = Date.parse(iso || "");
+  if (!t) return "";
+  const d = (Date.now() - t) / 1000;
+  if (d < 60) return "刚刚";
+  if (d < 3600) return Math.floor(d / 60) + " 分钟前";
+  if (d < 86400) return Math.floor(d / 3600) + " 小时前";
+  if (d < 86400 * 30) return Math.floor(d / 86400) + " 天前";
+  return new Date(t).toLocaleDateString();
+}
+
+async function loadSessions() {
+  const list = $("#drawerList");
+  list.innerHTML = `<div class="sitem empty">加载中…</div>`;
+  try {
+    const js = await (await fetch("/api/sessions?limit=30")).json();
+    const items = js.sessions || [];
+    if (!items.length) { list.innerHTML = `<div class="sitem empty">还没有历史对话</div>`; return; }
+    list.innerHTML = "";
+    items.forEach(s => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "sitem";
+      const t = document.createElement("b");
+      t.textContent = s.title || "未命名对话";
+      const m = document.createElement("span");
+      m.textContent = `${s.turns} 轮 · ${fmtTime(s.updated_at)}`;
+      b.append(t, m);
+      b.addEventListener("click", () => loadSession(s.id));
+      list.append(b);
+    });
+  } catch (e) {
+    list.innerHTML = `<div class="sitem empty">读取失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function loadSession(sid) {
+  const r = await fetch("/api/sessions/" + encodeURIComponent(sid));
+  const js = await r.json();
+  if (!r.ok || !js.ok) throw new Error(js.error || "读取会话失败");
+  setSession(sid);
+  inner.innerHTML = "";
+  (js.session.turns || []).forEach(t => {
+    if (t.role === "user") addUser(t.text);
+    else if (t.brief) addAssistant(t.brief);
+  });
+  scrollDown();
+  closeDrawer();
+}
+
+function newChat() {
+  setSession(null);
+  inner.innerHTML = WELCOME;
+  closeDrawer();
+  input.focus();
+}
+
+$("#btnHist").addEventListener("click", openDrawer);
+$("#btnNew").addEventListener("click", newChat);
+$("#btnClose").addEventListener("click", closeDrawer);
+$("#drawerMask").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+
 async function askStream(q, onStage) {
   const r = await fetch("/api/ask/stream", {
     method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({query: q, as_of: $("#asofBadge").dataset.asof || null})
+    body: JSON.stringify({query: q, as_of: $("#asofBadge").dataset.asof || null,
+                          session_id: SESSION})
   });
   if (!r.ok || !r.body) throw new Error("后端返回失败 " + r.status);
   const reader = r.body.getReader();
@@ -294,7 +517,7 @@ async function askStream(q, onStage) {
       if (!line) continue;
       const evt = JSON.parse(line);
       if (evt.type === "stage") onStage(evt.label);
-      else if (evt.type === "brief") return evt.brief;
+      else if (evt.type === "brief") return evt;
       else if (evt.type === "error") throw new Error(evt.error || "后端错误");
     }
   }
@@ -309,8 +532,13 @@ async function ask(q) {
   const ph = addThinking(LIVE ? "正在理解你的问题" : "载入演示结果");
   try {
     let brief;
-    if (LIVE) brief = await askStream(q.trim(), (label) => updateThinking(ph, label));
-    else brief = MOCK[q.trim()] || MOCK["600519 这只怎么样？"];
+    if (LIVE) {
+      const evt = await askStream(q.trim(), (label) => updateThinking(ph, label));
+      brief = evt.brief;
+      if (evt.session_id) setSession(evt.session_id);   // 首次提问拿回服务端会话号
+    } else {
+      brief = MOCK[q.trim()] || MOCK["600519 这只怎么样？"];
+    }
     ph.remove(); addAssistant(brief);
   } catch (e) {
     ph.remove();
@@ -353,13 +581,22 @@ autoDemo();
 
 /* 启动：从 /api/health 读模式与 as_of；静态模式直接标记 */
 (async () => {
-  if (!LIVE) { $("#modeBadge").textContent = "离线快照"; $("#asofBadge").textContent = "演示数据"; return; }
+  if (!LIVE) {
+    $("#modeBadge").textContent = "离线快照";
+    $("#asofBadge").textContent = "演示数据";
+    $("#btnHist").hidden = true;          // 历史依赖后端，静态页没有
+    return;
+  }
   try {
     const h = await (await fetch("/api/health")).json();
     $("#modeBadge").textContent = h.mode;
     // 显示真实"数据截至"日期，而不是假装"今天"（库里可能是历史快照）
     $("#asofBadge").textContent = h.latest_date ? ("数据截至 " + h.latest_date) : ("as_of " + h.as_of);
     $("#asofBadge").dataset.asof = h.as_of;
+    // 刷新页面后自动回到上次的会话（?ask= 是录屏用的直达，不恢复）
+    if (SESSION && !new URLSearchParams(location.search).has("ask")) {
+      try { await loadSession(SESSION); } catch (_) { setSession(null); }
+    }
   } catch (e) { $("#modeBadge").textContent = "连接失败"; }
 })();
 </script>

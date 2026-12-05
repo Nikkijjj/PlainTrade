@@ -169,8 +169,9 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
-        if fh:
-            Path(fh).unlink(missing_ok=True)
+        # 原来写的是 fh（从未定义），Ctrl+C 退出时会抛 NameError，锁文件也清不掉
+        if lock_file:
+            Path(lock_file).unlink(missing_ok=True)
     return 0
 
 
