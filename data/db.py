@@ -143,7 +143,7 @@ def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -
     since：可选时间下界（如 as_of 前 60 天），避免搜出与当下无关的旧公告。
     """
     from data.text import fts_expr
-    sql = ("SELECT d.doc_id, d.title, a.publish_time,"
+    sql = ("SELECT d.doc_id, d.title, a.publish_time, a.url,"
            " snippet(docs_fts, 4, '[', ']', '...', 12) AS snippet,"
            " bm25(docs_fts) AS score"
            " FROM docs_fts d JOIN announcements a ON a.art_code = d.doc_id"
@@ -215,6 +215,33 @@ def asof_industry(code: str) -> str | None:
         row = c.execute("SELECT industry FROM instruments WHERE code=?",
                         (code,)).fetchone()
     return row["industry"] if row else None
+
+
+def board_stocks(board_name: str) -> list[str]:
+    """板块内**已收录**的股票代码（用于搜板块相关公告，解释板块涨跌）。"""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT DISTINCT bm.code FROM board_members bm"
+            " JOIN boards b ON bm.board_code = b.board_code"
+            " JOIN instruments i ON bm.code = i.code"
+            " WHERE b.board_name = ?", (board_name,)).fetchall()
+    return [r["code"] for r in rows]
+
+
+def board_announcements(board_name: str, as_of: str, k_per_stock: int = 2) -> list[dict]:
+    """板块内已收录股票的近期公告，用于解释"为什么板块涨跌"。
+
+    返回 dict 与 search_docs 对齐（doc_id/title/publish_time/snippet）。
+    """
+    codes = board_stocks(board_name)
+    out: list[dict] = []
+    for code in codes:
+        for d in asof_docs(code, as_of, k=k_per_stock):
+            out.append({"doc_id": d["art_code"], "title": d["title"],
+                        "publish_time": d["publish_time"],
+                        "snippet": (d.get("content") or d["title"])[:200],
+                        "url": d.get("url", "") or ""})
+    return out
 
 
 def latest_data_date() -> str:

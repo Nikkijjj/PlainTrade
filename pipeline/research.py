@@ -34,12 +34,41 @@ def _index_name(question: str) -> str | None:
     return None
 
 
+def _board_name(question: str) -> str | None:
+    """识别用户问的是哪个板块（返回 boards 表里的 board_name）。"""
+    q = question or ""
+    _kw = (("银行", "银行"), ("白酒", "白酒Ⅲ"), ("医药", "医疗服务"),
+           ("医疗", "医疗服务"), ("家电", "白色家电"), ("保险", "保险Ⅲ"),
+           ("计算机", "计算机设备"), ("半导体", "计算机设备"), ("芯片", "计算机设备"),
+           ("蓄电池", "蓄电池及其他电池"), ("电池", "电池"), ("锂电", "电池"),
+           ("新能源", "电池"), ("储能", "电池"))
+    for kw, name in _kw:
+        if kw in q:
+            return name
+    return None
+
+
+# 科技/成长关键词（板块和新闻过滤共用）
+_TECH_KW = ("科技", "AI", "人工智能", "计算机", "芯片", "半导体", "软件", "算力",
+            "机器人", "成长", "新质", "GPU", "国产", "量子")
+
+# 板块 → 新闻关键词（用于新闻相关性过滤）
+_BOARD_NEWS_KW = {
+    "银行": ("银行",),
+    "白酒": ("白酒", "茅台", "酒"),
+    "医药": ("医药", "医疗", "创新药", "药明"),
+    "家电": ("家电", "白色家电"),
+    "保险": ("保险",),
+    "电池": ("电池", "锂电", "新能源", "储能"),
+}
+
+
 def _focus_market(question: str, index: list, boards: list):
     """按问题关键词聚焦市场数据：只保留用户问的对象相关的指数/板块。
 
     - "上证/深证/创业板/沪深300/科创50/恒生…" → 只看对应指数，不要板块
-    - "科技/AI/机器人/成长…" → 只看科技成长板块（计算机设备/电池/蓄电池）
-    - "银行/白酒/医药/家电/保险…" → 只看对应板块
+    - "科技/AI/机器人/成长…" → 只留科创50 + 科技板块（计算机设备/电池/蓄电池）
+    - "银行/白酒/医药/家电/保险…" → 只看对应板块，不列指数
     - 其他（"大盘/市场/今天"）→ 全给
     """
     q = question or ""
@@ -47,22 +76,34 @@ def _focus_market(question: str, index: list, boards: list):
     if iname:
         return [x for x in index if x.get("name", "") == iname], []
 
-    # 科技成长板块
-    _tech = ("科技", "AI", "人工智能", "计算机", "芯片", "半导体", "软件", "算力",
-             "机器人", "成长", "新质")
-    if any(k in q for k in _tech):
-        return index, [b for b in boards if b.get("board_name", "")
-                       in ("计算机设备", "电池", "蓄电池及其他电池")]
+    # 科技成长：只留科创50（科技指数）+ 科技板块
+    if any(k in q for k in _TECH_KW):
+        idx = [x for x in index if x.get("name", "") == "科创50"]
+        return idx, [b for b in boards if b.get("board_name", "")
+                     in ("计算机设备", "电池", "蓄电池及其他电池")]
 
-    # 具体行业板块
+    # 具体行业板块：只留该板块，不列指数
     _board_kw = (("银行", "银行"), ("白酒", "白酒"), ("医药", "医疗服务"),
                  ("医疗", "医疗服务"), ("家电", "白色家电"), ("保险", "保险"),
                  ("电池", "电池"), ("锂电", "电池"), ("新能源", "电池"), ("储能", "电池"))
     for kw, name in _board_kw:
         if kw in q:
-            return index, [b for b in boards if name in b.get("board_name", "")]
+            return [], [b for b in boards if name in b.get("board_name", "")]
 
     return index, boards
+
+
+def _focus_news(question: str, news: list) -> list:
+    """按问题关键词过滤新闻：只保留与用户问的板块/方向相关的新闻。"""
+    q = question or ""
+    if any(k in q for k in _TECH_KW):
+        return [n for n in news if any(k in (n.get("title", "") + n.get("summary", ""))
+                                       for k in _TECH_KW)]
+    for kw, kws in _BOARD_NEWS_KW.items():
+        if kw in q:
+            return [n for n in news if any(k in (n.get("title", "") + n.get("summary", ""))
+                                           for k in kws)]
+    return news
 
 
 def _market_focus(question: str, market_index: list) -> dict | None:
@@ -92,6 +133,8 @@ def research(ctx: dict) -> ArgDoc:
     if task == "market_event":
         ctx["market_index"], ctx["market_boards"] = _focus_market(
             ctx.get("question", ""), ctx.get("market_index", []), ctx.get("market_boards", []))
+        ctx["market_news"] = _focus_news(
+            ctx.get("question", ""), ctx.get("market_news", []))
 
     # market_event 走市场分析师（不依赖股票代码）；个股走三分析师
     analyst_classes = ((MarketAnalyst,) if task == "market_event"
@@ -131,7 +174,8 @@ def research(ctx: dict) -> ArgDoc:
             evidence.append(Evidence(
                 id=d["doc_id"], source=d["title"], doc_type="announcement",
                 publish_time=d.get("publish_time", ctx["as_of"][:10]),
-                quote=(d.get("snippet") or d["title"])[:200]))
+                quote=(d.get("snippet") or d["title"])[:200],
+                url=d.get("url", "") or ""))
     else:
         for d in ctx.get("docs", []):
             evidence.append(Evidence(
