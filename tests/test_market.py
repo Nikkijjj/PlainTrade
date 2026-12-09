@@ -82,12 +82,12 @@ def test_focus_market_index_only() -> None:
 
 
 def test_focus_market_tech_boards() -> None:
-    """问"科技板块"→ 指数保留，板块只留科技成长。"""
-    idx = [{"name": "上证指数"}, {"name": "创业板指"}]
+    """问"科技板块"→ 只留科创50（科技指数），板块只留科技成长。"""
+    idx = [{"name": "上证指数"}, {"name": "创业板指"}, {"name": "科创50"}]
     boards = [{"board_name": "银行"}, {"board_name": "计算机设备"},
               {"board_name": "电池"}, {"board_name": "白酒Ⅲ"}]
     i, b = _focus_market("今天科技板块怎么样", idx, boards)
-    assert [x["name"] for x in i] == ["上证指数", "创业板指"]
+    assert [x["name"] for x in i] == ["科创50"]
     assert [x["board_name"] for x in b] == ["计算机设备", "电池"]
 
 

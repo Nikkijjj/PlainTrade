@@ -21,7 +21,7 @@ from data import db, refresh
 from guardrails.escalation import check as escalation_check
 from observability.trace import current_run_id, new_run_id, span
 from pipeline.research import (allocation_brief, chart_data, chit_chat_brief,
-                               indicators, research)
+                               indicators, research, _board_name)
 from pipeline.tasks import TASKS
 from pipeline.time_resolve import resolve_as_of, resolve_news_since
 
@@ -77,6 +77,10 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
                        if r.task == "market_event" else [])
         market_announcements = (db.search_docs(user_text, as_of, k=5, since=_since)
                                 if r.task == "market_event" else [])
+        # 板块问题：额外搜该板块成分股的近期公告，解释"为什么涨跌"
+        _board = _board_name(user_text) if r.task == "market_event" else None
+        if _board:
+            market_announcements.extend(db.board_announcements(_board, as_of))
 
     # evidence_ids：分析师可引用的全部证据（个股公告 + 市场数据）
     evidence_ids = [d["art_code"] for d in docs]
@@ -105,6 +109,14 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
                         stance=Stance.NO_VIEW, confidence=0.0,
                         invalidation_conditions=["出现可验证的新证据后，重新评估"],
                         information_gaps=[f"研究链路失败：{type(e).__name__}: {e}"])
+
+    # 按需补公告正文：被引用的公告若无原文，现场拉取并记录触发原因（最多 3 篇）
+    if argdoc.evidence:
+        try:
+            from data.content_fetch import fetch_cited
+            fetch_cited(argdoc.evidence, user_text)
+        except Exception:                           # noqa: BLE001  补正文失败不影响主流程
+            pass
 
     emit("summarize", "正在组织语言…")
     with span("summarize"):
