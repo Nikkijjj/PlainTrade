@@ -50,7 +50,10 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
     # chit_chat 短路：寒暄/通用知识，不取数、不调分析师（只做一次轻量 LLM）
     if r.task == "chit_chat":
         emit("reply", "正在回复…")
-        return chit_chat_brief(user_text, as_of)
+        brief = chit_chat_brief(user_text, as_of)
+        brief.audit.update(task=brief.task, code=None, confidence=0.0,
+                           explanation_status="not_applicable")
+        return brief
 
     # allocation_literacy 短路：配置科普，不取数、不调分析师；图仍走同一决策
     if r.task == "allocation_literacy":
@@ -60,6 +63,8 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         brief.charts = render_blocks(
             doc, question=user_text, code=None, as_of=as_of, boards=None,
             enabled=settings.chart_enabled)
+        brief.audit.update(task=brief.task, code=None, confidence=0.0,
+                           explanation_status="not_applicable")
         return brief
 
     emit("fetch", "正在查数据…")
@@ -174,7 +179,12 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         sources=[Citation(label=e.source, url=e.url, kind=e.doc_type,
                           publish_time=e.publish_time) for e in cited],
         audit={"run_id": current_run_id(), "mode": settings.mode, "as_of": as_of,
-               "task": r.task, "stance": argdoc.stance.value,
+               "task": r.task, "code": r.code, "stance": argdoc.stance.value,
+               "confidence": argdoc.confidence,
+               "explanation_status": argdoc.explanation_status.value,
                "claims": len(argdoc.claims), "evidence": len(argdoc.evidence),
+               "claim_rows": [{"type": c.type, "evidence": list(c.evidence)}
+                              for c in argdoc.claims],
+               "evidence_ids": [e.id for e in argdoc.evidence],
                "escalation_hits": escalated},
     )
