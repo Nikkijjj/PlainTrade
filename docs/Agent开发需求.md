@@ -30,6 +30,7 @@
 | 日期 | 改了什么 | 为什么 | 谁 |
 |---|---|---|---|
 | 2026-11-23 | 新增 R-07 术语标注与解释卡 | 说人话需要「随时可查」，光改写不够 | — |
+| 2026-12-07 | 图表决策改为按触发词出图 | 个股只讲基本面时不出图；对比 > 风险 > 走势；空数据降级 | — |
 |  |  |  |  |
 
 ## 全局约束
@@ -137,20 +138,26 @@
 | `termgate.detect(text)` | → 命中术语列表（词 + 位置） | 词表在 `config/jargon.json`，**需从 5 条扩到 ≥20 条** |
 | `termgate.enforce(text, max_rounds=3)` | → `(改后文本, 轮数)` | 检测→改写→复检；超轮数降级为模板替换。**改写不掉的术语要保留并挂解释**（不是删掉） |
 | `fidelity.judge(plain_claim, evidence_quote)` | → `supported\|weakened\|distorted` | 丢失关键限定词（"同比""约"）判 `weakened` |
-| `chart.plan(argdoc)` | → `ChartSpec` | `unknown → skip` 已实现；补其余 5 种 need_type |
+| `chart.plan(argdoc)` | → `ChartSpec` | 六种 need_type；`unknown` 必 skip；个股只在对比/风险/走势触发时出图 |
 | `render.render(spec, data, out_dir)` | → PNG 路径 | 确定性（同输入同图）、中文不乱码、涨红跌绿、caption 必带 |
 
 ### 图表决策规则
 
 | 场景 | need_type | chart_type |
 |---|---|---|
-| `explanation_status=unknown` | `no_attribution` | **不出图**（已实现） |
-| 事件场景 | `attribution` | `bar`（板块涨跌幅） |
-| 钱怎么放 | `allocation` | `stacked_bar`（"示例非建议"水印） |
-| 个股 + 含风险判断 | `risk` | `drawdown_curve` |
-| 个股 + 与指数/同业对比 | `compare` | `relative_line`（基准=100） |
-| 个股 + 序列 ≥20 日 | `trend` | `line` |
-| 序列不足 | — | 不出图，给 reason |
+| `explanation_status=unknown` | `no_attribution` | **不出图**（优先于一切，包括指数走势） |
+| 事件 + 聚焦某指数 | `trend` | `line`（该指数近半年） |
+| 事件 + 板块条数为 0 | — | 不出图，reason=板块数据不可用 |
+| 事件 + 多个可能原因 | `attribution` | `bar`（caption 写明不是认定单一原因） |
+| 其他事件（`no_view` 不拦截） | `attribution` | `bar`（板块涨跌幅） |
+| 钱怎么放 | `allocation` | `stacked_bar`（"示例非建议"水印；`no_view` 不拦截） |
+| 个股 + 对比/跑赢/同业/相对大盘 | `compare` | `relative_line`（基准=100） |
+| 个股 + 风险/回撤/下跌 | `risk` | `drawdown_curve` |
+| 个股 + 走势/趋势/K线/均线 | `trend` | `line` |
+| 个股只讲基本面，或 `no_view`，或没有代码 | — | 不出图 |
+| 序列不足 20 个交易日 | — | 不出图，给 reason |
+
+同时命中多种个股意图时：对比优先于风险，风险优先于走势。触发词不含「价格」「大盘」，避免误伤估值结论。
 
 **出图必须带 caption**（一句话说"这张图想让用户看到什么"）；**LLM 不接触任何数值**。
 

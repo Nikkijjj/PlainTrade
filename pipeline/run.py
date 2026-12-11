@@ -9,18 +9,18 @@ D-03：链路首次打通。质量可以差，但不能抛异常；任一 node �
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from pathlib import Path
 
-from adapt import chart, render, summarize
+from adapt import summarize
 from adapt.glossary import build as build_glossary
 from agents.router import route
 from config.settings import settings
 from contracts.argdoc import ArgDoc, Stance
-from contracts.brief import ChartBlock, Citation, PlainBrief, WhyPoint
+from contracts.brief import Citation, PlainBrief, WhyPoint
 from data import db, refresh
 from guardrails.escalation import check as escalation_check
 from observability.trace import current_run_id, new_run_id, span
-from pipeline.research import (allocation_brief, chart_data, chit_chat_brief,
+from pipeline.chart_signals import render_blocks
+from pipeline.research import (allocation_brief, chit_chat_brief,
                                indicators, research, _board_name)
 from pipeline.tasks import TASKS
 from pipeline.time_resolve import resolve_as_of, resolve_news_since
@@ -52,10 +52,15 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         emit("reply", "正在回复…")
         return chit_chat_brief(user_text, as_of)
 
-    # allocation_literacy 短路：配置科普，不取数、不调分析师
+    # allocation_literacy 短路：配置科普，不取数、不调分析师；图仍走同一决策
     if r.task == "allocation_literacy":
         emit("reply", "正在回复…")
-        return allocation_brief(user_text, as_of)
+        brief = allocation_brief(user_text, as_of)
+        doc = ArgDoc(task="allocation_literacy", as_of=as_of)
+        brief.charts = render_blocks(
+            doc, question=user_text, code=None, as_of=as_of, boards=None,
+            enabled=settings.chart_enabled)
+        return brief
 
     emit("fetch", "正在查数据…")
     with span("fetch"):
@@ -123,20 +128,11 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         one_liner, stance_plain, conf = summarize.summarize(argdoc)
 
     emit("chart", "正在生成图表…")
-    spec = None
-    with span("chart"):
-        spec = chart.plan(argdoc) if settings.chart_enabled else None
-
-    blocks: list[ChartBlock] = []
-    # skip → 不加 block，前端不显示"这次不出图"的空块
-    if spec and spec.decision.value == "emit":
-        with span("render"):
-            try:
-                png = render.render(spec, chart_data(spec, r.code, as_of),
-                                    Path("data_files/charts"))
-                blocks.append(ChartBlock(spec=spec, image_path=str(png)))
-            except Exception:                       # noqa: BLE001  出图失败=无图，不崩
-                blocks.append(ChartBlock(spec=spec, image_path=""))
+    # skip / 数据不够 → 空列表，前端不显示空块
+    blocks = render_blocks(
+        argdoc, question=user_text, code=r.code, as_of=as_of,
+        boards=market_boards if r.task == "market_event" else None,
+        enabled=settings.chart_enabled)
 
     # 越界拦截（轻量：命中则明确拒答 + 提醒）
     escalated = escalation_check(user_text)
