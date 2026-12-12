@@ -9,9 +9,10 @@ from data import db
 
 
 def _docs_to_evidence(docs: list[dict]) -> list[Evidence]:
+    from data.text import announcement_snippet
     return [Evidence(id=d["art_code"], source=d["title"], doc_type="announcement",
                      publish_time=d["publish_time"],
-                     quote=(d.get("content") or d["title"])[:200],
+                     quote=announcement_snippet(d.get("content"), d["title"]),
                      url=d.get("url", "") or "") for d in docs]
 
 

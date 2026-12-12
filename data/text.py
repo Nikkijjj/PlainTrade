@@ -38,6 +38,54 @@ def tokenize(text: str) -> str:
 
 
 def fts_expr(query: str) -> str:
-    """把查询词变成 FTS5 表达式（OR 语义，保召回）。"""
-    toks = [t for t in tokenize(query).split() if t]
-    return " OR ".join(toks) or query
+    """把查询词变成 FTS5 表达式（OR 语义，保召回）。
+
+    token 统一加双引号：FTS5 的特殊字符（. % - 等）不加引号会报语法错，
+    引号把它们变成字面短语；纯标点 token 直接丢弃。
+    """
+    toks = [t for t in tokenize(query).split()
+            if t and t.strip('，。！？、；：""''（）()%.,+-*/ \t')]
+    if not toks:
+        return query
+    return " OR ".join(f'"{t}"' for t in toks)
+
+
+_KEY_WORDS = ("每股", "总额", "共计", "同比", "增减", "回购", "合同", "中标",
+              "拟", "增持", "减持", "分红", "派发", "亿元", "万元", "收购", "投资",
+              "营收", "净利", "净利润")
+
+
+def _key_window(body: str, n: int) -> str:
+    """长正文只挑含关键指标的句子，信息密度更高。"""
+    sentences = re.split(r"(?<=[。；])", body)
+    picked: list[str] = []
+    budget = n
+    for s in sentences:
+        if any(k in s for k in _KEY_WORDS):
+            picked.append(s.strip())
+            budget -= len(s)
+            if budget <= 0:
+                break
+    return " ".join(picked)[:n] if picked else body[:n]
+
+
+def announcement_snippet(content: str, title: str, n: int = 700) -> str:
+    """从公告正文抽关键信息（①跳过头部 ②优先"重要内容提示" ③长文挑关键句）。
+
+    公告开头是"证券简称/代码/编号 + 董事会声明"这类废话头部，
+    关键信息在"重要内容提示"或正文里；正文太长时只保留含关键指标
+    （每股/总额/同比/回购…）的句子，信息密度更高。没有正文就退回标题。
+    """
+    if not content:
+        return title
+    txt = content.replace("\n", " ").replace("\u3000", " ").strip()
+    start = 0
+    for marker in ("重要内容提示", "一、", "二、", "公司董事会"):
+        i = txt.find(marker)
+        if i >= 0:
+            start = i
+            break
+    body = txt[start:]
+    if len(body) <= n:
+        return body
+    return _key_window(body, n)

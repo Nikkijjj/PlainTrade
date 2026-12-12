@@ -137,6 +137,14 @@ def trade_dates(start: str, end: str) -> list[str]:
     return [r["date"] for r in rows]
 
 
+def is_trading_day(day: str) -> bool:
+    """判断某天是否交易日（index_daily 当天有没有行情数据）。"""
+    with connect() as c:
+        row = c.execute("SELECT 1 FROM index_daily WHERE date = ? LIMIT 1",
+                        (day[:10],)).fetchone()
+    return bool(row)
+
+
 def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -> list[dict]:
     """FTS5 检索（必须带 as_of 约束）。返回 doc_id/title/publish_time/snippet/score。
 
@@ -161,10 +169,17 @@ def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -
     return [dict(r) for r in rows]
 
 
-def news_since(since: str, keyword: str | None = None, k: int = 20) -> list[dict]:
-    """近端新闻。警告：历史决策点禁止调用（新闻只有最近 40 天）。"""
+def news_since(since: str, keyword: str | None = None, k: int = 20,
+               until: str | None = None) -> list[dict]:
+    """近端新闻。警告：历史决策点禁止调用（新闻只有最近 40 天）。
+
+    until：可选上界（as_of），防止历史决策点读到未来新闻（前视偏差）。
+    """
     sql = "SELECT time, title, summary, media, url FROM news WHERE time >= ?"
     args: list = [since[:10] + " 00:00:00"]
+    if until:
+        sql += " AND time < ?"
+        args.append(_bound(until))
     if keyword:
         sql += " AND (title LIKE ? OR summary LIKE ?)"
         args += [f"%{keyword}%", f"%{keyword}%"]
@@ -191,6 +206,19 @@ def board_pct_changes(as_of: str, k: int = 8) -> list[dict]:
             " FROM board_daily d LEFT JOIN boards b USING(board_code)"
             " WHERE d.date = ? AND d.pct_chg IS NOT NULL"
             " ORDER BY abs(d.pct_chg) DESC LIMIT ?", (day, k)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def board_series(board_code: str, start: str, end: str) -> list[dict]:
+    """板块近一段时间的每日涨跌幅（用于解释"为什么涨跌"的近期走势）。"""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT d.date, d.board_code,"
+            " COALESCE(b.board_name, d.board_code) AS board_name, d.pct_chg"
+            " FROM board_daily d LEFT JOIN boards b USING(board_code)"
+            " WHERE d.board_code = ? AND d.date BETWEEN ? AND ?"
+            " AND d.pct_chg IS NOT NULL ORDER BY d.date",
+            (board_code, start[:10], end[:10])).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -235,13 +263,14 @@ def board_announcements(board_name: str, as_of: str, k_per_stock: int = 2) -> li
 
     返回 dict 与 search_docs 对齐（doc_id/title/publish_time/snippet）。
     """
+    from data.text import announcement_snippet
     codes = board_stocks(board_name)
     out: list[dict] = []
     for code in codes:
         for d in asof_docs(code, as_of, k=k_per_stock):
             out.append({"doc_id": d["art_code"], "title": d["title"],
                         "publish_time": d["publish_time"],
-                        "snippet": (d.get("content") or d["title"])[:200],
+                        "snippet": announcement_snippet(d.get("content"), d["title"]),
                         "url": d.get("url", "") or ""})
     return out
 

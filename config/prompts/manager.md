@@ -41,7 +41,7 @@ $evidence
 ## 硬规则
 
 1. 证据不足（可用证据太少、或分析师没产出有效结论）→ `stance` 必须 `no_view`、`confidence` 0
-2. `claim` 的 `evidence` 只能引用「可用证据」里的 id，编造 id 会被整条丢弃
+2. `claim` 的 `evidence` 只能引用「可用证据」里的 id，编造 id 会被整条丢弃；**每条 claim 都必须带对应的证据 id，不要留空**——尤其"据媒体报道"的新闻要引用 `news:<序号>`，公告引用其 `doc_id`，行情引用 `index:<secid>` / `board:<code>`
 3. `invalidation_conditions` 必须**具体、可观察**（例：下季度营收增速掉到 5% 以下），不能空，不能写"如果股价下跌"这类废话
 4. `confidence` 与 `information_gaps` 数量负相关：缺口越多，confidence 越低
 5. `explanation_status`：只有市场事件填 `single_cause` / `multiple_candidates` / `unknown`；个股/配置填 `not_applicable`
