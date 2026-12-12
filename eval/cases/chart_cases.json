@@ -1,0 +1,219 @@
+[
+  {
+    "id": "unknown-beats-index",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "market_event",
+      "as_of": "2025-04-08",
+      "explanation_status": "unknown",
+      "audit": {"market_focus": {"type": "index", "secid": "1.000001", "name": "上证"}, "board_count": 8}
+    }
+  },
+  {
+    "id": "no-code",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "stock_outlook",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "claims": [{"id": "c1", "type": "inference", "text": "看一下走势"}]
+    }
+  },
+  {
+    "id": "no-view",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "no_view",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "想看走势"}]
+    }
+  },
+  {
+    "id": "short-series",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 10},
+      "claims": [{"id": "c1", "type": "inference", "text": "看走势"}]
+    }
+  },
+  {
+    "id": "empty-board",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "market_event",
+      "as_of": "2025-04-08",
+      "explanation_status": "single_cause",
+      "audit": {"board_count": 0}
+    }
+  },
+  {
+    "id": "fundamentals-only",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40, "question": "价格中已包含预期"},
+      "claims": [{"id": "c1", "type": "inference", "text": "营业收入同比增长"}]
+    }
+  },
+  {
+    "id": "compare",
+    "expect_decision": "emit",
+    "expect_need": "compare",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "它跑赢了同业"}]
+    }
+  },
+  {
+    "id": "question-compare",
+    "expect_decision": "emit",
+    "expect_need": "compare",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40, "question": "跟同业对比一下"},
+      "claims": [{"id": "c1", "type": "inference", "text": "营收还行"}]
+    }
+  },
+  {
+    "id": "risk",
+    "expect_decision": "emit",
+    "expect_need": "risk",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "回撤比较大"}]
+    }
+  },
+  {
+    "id": "trend",
+    "expect_decision": "emit",
+    "expect_need": "trend",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "看一下走势"}]
+    }
+  },
+  {
+    "id": "priority-compare",
+    "expect_decision": "emit",
+    "expect_need": "compare",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "既跑赢同业，回撤也大"}]
+    }
+  },
+  {
+    "id": "index-focus",
+    "expect_decision": "emit",
+    "expect_need": "trend",
+    "argdoc": {
+      "task": "market_event",
+      "as_of": "2025-01-04",
+      "stance": "no_view",
+      "explanation_status": "not_applicable",
+      "audit": {"market_focus": {"type": "index", "secid": "1.000001", "name": "上证"}, "board_count": 0}
+    }
+  },
+  {
+    "id": "multiple-causes",
+    "expect_decision": "emit",
+    "expect_need": "attribution",
+    "caption_contains": "不是认定单一原因",
+    "argdoc": {
+      "task": "market_event",
+      "as_of": "2025-04-08",
+      "explanation_status": "multiple_candidates",
+      "audit": {"board_count": 3}
+    }
+  },
+  {
+    "id": "allocation-example",
+    "expect_decision": "emit",
+    "expect_need": "allocation",
+    "caption_contains": "示例",
+    "argdoc": {
+      "task": "allocation_literacy",
+      "as_of": "2025-01-04",
+      "stance": "no_view"
+    }
+  },
+  {
+    "id": "confirm-short",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "看走势"}]
+    },
+    "data": {"close_n": 5}
+  },
+  {
+    "id": "confirm-benchmark",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "跑赢同业"}]
+    },
+    "data": {"close_n": 25, "benchmark_n": 3}
+  },
+  {
+    "id": "confirm-empty-board",
+    "expect_decision": "skip",
+    "argdoc": {
+      "task": "market_event",
+      "as_of": "2025-04-08",
+      "explanation_status": "single_cause",
+      "audit": {"board_count": 4}
+    },
+    "data": {"names": []}
+  },
+  {
+    "id": "confirm-trend-ok",
+    "expect_decision": "emit",
+    "expect_need": "trend",
+    "argdoc": {
+      "task": "stock_outlook",
+      "code": "600519",
+      "as_of": "2025-01-04",
+      "stance": "neutral",
+      "audit": {"series_len": 40},
+      "claims": [{"id": "c1", "type": "inference", "text": "看走势"}]
+    },
+    "data": {"close_n": 25}
+  }
+]

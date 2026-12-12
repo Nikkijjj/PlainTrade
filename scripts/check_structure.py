@@ -59,7 +59,7 @@ ALLOWED = {
     "pipeline": {"pipeline", "agents", "adapt", "guardrails", "tools", "research",
                  "data", "llm", "observability", "memory", "contracts", "config"},
     "ui": {"ui", "pipeline", "contracts", "config"},
-    "eval": {"eval", "contracts", "data", "pipeline", "config"},
+    "eval": {"eval", "contracts", "data", "pipeline", "config", "guardrails", "adapt"},
     "scripts": None,          # 一次性工具，允许任何
     "tests": None,
 }
