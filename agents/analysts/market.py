@@ -2,13 +2,46 @@
 
 与三只个股分析师不同：它不依赖股票代码，吃的是指数、板块、近期公告，
 回答"今天市场怎么了"这类问题，为经理提供事实层的 claims。
+
+数据通过工具按需拉取；聚焦（问"科技"只看科技板块）与 as_of 由代码绑定。
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from pydantic import BaseModel
 
-from agents.base import BaseAgent
-from contracts.argdoc import Claim
+from agents.base import BaseAgent, BoundTool
+from contracts.argdoc import Claim, Evidence
+
+
+def _index_to_evidence(idx_list: list[dict]) -> list[Evidence]:
+    return [Evidence(id=f"index:{x['secid']}", source=x["name"], doc_type="market_data",
+                     publish_time=x.get("date", ""),
+                     quote=f"close={x.get('close')}, pct_chg={x.get('pct_chg')}%")
+            for x in idx_list]
+
+
+def _board_to_evidence(boards: list[dict]) -> list[Evidence]:
+    return [Evidence(id=f"board:{b['board_code']}", source=b["board_name"],
+                     doc_type="market_data", publish_time=b.get("date", ""),
+                     quote=f"pct_chg={b.get('pct_chg')}%")
+            for b in boards]
+
+
+def _news_to_evidence(news: list[dict]) -> list[Evidence]:
+    return [Evidence(id=f"news:{i}", source=n.get("title", ""), doc_type="news",
+                     publish_time=(n.get("time") or "")[:10],
+                     quote=(n.get("summary") or n.get("title") or "")[:120],
+                     url=n.get("url", "") or "")
+            for i, n in enumerate(news)]
+
+
+def _announcements_to_evidence(docs: list[dict]) -> list[Evidence]:
+    return [Evidence(id=d["doc_id"], source=d["title"], doc_type="announcement",
+                     publish_time=d.get("publish_time", ""),
+                     quote=(d.get("snippet") or d["title"])[:200],
+                     url=d.get("url", "") or "") for d in docs]
 
 
 class _Payload(BaseModel):
@@ -21,14 +54,45 @@ class MarketAnalyst(BaseAgent):
     schema = _Payload
 
     def build_vars(self, ctx: dict) -> dict:
-        """把市场数据变成 prompt 变量：问题 + 指数 / 板块 / 新闻 / 公告。"""
-        return {
-            "question": ctx.get("question", ""),
-            "index": ctx.get("market_index", []),
-            "boards": ctx.get("market_boards", []),
-            "news": ctx.get("market_news", []),
-            "announcements": ctx.get("market_announcements", []),
-        }
+        return {"question": ctx.get("question", ""), "as_of": ctx["as_of"]}
+
+    def tools(self, ctx: dict) -> list[BoundTool]:
+        from data import db
+        from pipeline.research import _board_name, _focus_market, _focus_news
+        from pipeline.time_resolve import resolve_news_since
+
+        question = ctx.get("question", "")
+        as_of = ctx["as_of"]
+        # 聚焦与 as_of 都由代码算好（LLM 只能决定"查哪类"，不能决定"查哪个范围/时间点"）
+        index, boards = _focus_market(question, db.asof_index(as_of),
+                                      db.board_pct_changes(as_of, k=8))
+        news_since = resolve_news_since(question, as_of)
+        news = _focus_news(question, db.news_since(news_since, k=30))
+        since = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=60)
+                 ).strftime("%Y-%m-%d")
+        announcements = db.search_docs(question, as_of, k=5, since=since)
+        board = _board_name(question)
+        if board:
+            announcements.extend(db.board_announcements(board, as_of))
+
+        return [
+            BoundTool("get_index", "取相关大盘指数当日行情（已按问题聚焦）",
+                      {"type": "object", "properties": {}, "required": []},
+                      "list[{secid, name, close, pct_chg, date}]",
+                      fn=lambda: index, to_evidence=_index_to_evidence),
+            BoundTool("get_boards", "取相关板块当日涨跌幅（已按问题聚焦）",
+                      {"type": "object", "properties": {}, "required": []},
+                      "list[{board_code, board_name, pct_chg, date}]",
+                      fn=lambda: boards, to_evidence=_board_to_evidence),
+            BoundTool("get_news", "取近期相关新闻（已按问题聚焦）",
+                      {"type": "object", "properties": {}, "required": []},
+                      "list[{time, title, summary, url}]",
+                      fn=lambda: news, to_evidence=_news_to_evidence),
+            BoundTool("get_announcements", "取相关公告（全文检索 + 板块成分股公告）",
+                      {"type": "object", "properties": {}, "required": []},
+                      "list[{doc_id, title, publish_time, snippet, url}]",
+                      fn=lambda: announcements, to_evidence=_announcements_to_evidence),
+        ]
 
     def parse(self, payload: _Payload, ctx: dict) -> list[Claim]:
         """只保留 fact：市场分析师不做因果推断，只陈述可验证事实。"""

@@ -104,3 +104,49 @@ def complete(prompt_name: str, *, temperature: float | None = None,
             last_err = e
             time.sleep(0.8 * (2 ** attempt))
     raise RuntimeError(f"模型调用失败（{prompt_name}，重试 {RETRIES} 次）：{last_err}")
+
+
+def to_openai_tool(t) -> dict:
+    """ToolSpec 或 dict → OpenAI function calling 的 tool 格式。"""
+    if isinstance(t, dict):
+        return t
+    return {"type": "function",
+            "function": {"name": t.name, "description": t.description,
+                         "parameters": t.params_schema}}
+
+
+def complete_with_tools(prompt_name: str, messages: list[dict], tools: list | None = None,
+                        *, temperature: float | None = None,
+                        max_tokens: int | None = None) -> dict:
+    """多轮工具调用：发送 messages + tools，返回 assistant message（含 content 与 tool_calls）。
+
+    与 complete() 的区别：complete() 渲染单个提示词返回纯文本；
+    这里支持多轮对话（user → assistant(tool_calls) → tool(result) → ...），供 agent 循环调工具。
+    """
+    if not settings.deepseek_api_key:
+        raise RuntimeError("未配置 DEEPSEEK_API_KEY：请在 .env 里填 key（见 .env.example）")
+
+    temp = temperature if temperature is not None else settings.llm_temperature
+    max_tok = max_tokens if max_tokens is not None else settings.llm_max_tokens
+    payload = {"model": settings.llm_model, "messages": messages,
+               "temperature": temp, "max_tokens": max_tok}
+    if tools:
+        payload["tools"] = [to_openai_tool(t) for t in tools]
+    headers = {"Authorization": f"Bearer {settings.deepseek_api_key}",
+               "Content-Type": "application/json"}
+
+    t0 = time.perf_counter()
+    last_err: Exception | None = None
+    for attempt in range(RETRIES):
+        try:
+            r = requests.post(BASE_URL, json=payload, headers=headers, timeout=TIMEOUT_S)
+            r.raise_for_status()
+            data = r.json()
+            message = data["choices"][0]["message"]
+            _log_span(prompt_name, data.get("usage") or {},
+                      int((time.perf_counter() - t0) * 1000))
+            return message
+        except Exception as e:                       # noqa: BLE001
+            last_err = e
+            time.sleep(0.8 * (2 ** attempt))
+    raise RuntimeError(f"模型调用失败（{prompt_name}，重试 {RETRIES} 次）：{last_err}")

@@ -8,7 +8,6 @@ D-03：链路首次打通。质量可以差，但不能抛异常；任一 node �
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
 from pathlib import Path
 
 from adapt import chart, render, summarize
@@ -21,9 +20,8 @@ from data import db, refresh
 from guardrails.escalation import check as escalation_check
 from observability.trace import current_run_id, new_run_id, span
 from pipeline.research import (allocation_brief, chart_data, chit_chat_brief,
-                               indicators, research, _board_name)
-from pipeline.tasks import TASKS
-from pipeline.time_resolve import resolve_as_of, resolve_news_since
+                               research)
+from pipeline.time_resolve import resolve_as_of
 
 
 def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
@@ -45,7 +43,6 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
 
     with span("router"):
         r = route(user_text, as_of=as_of)
-    tpl = TASKS.get(r.task) or TASKS["stock_outlook"]
 
     # chit_chat 短路：寒暄/通用知识，不取数、不调分析师（只做一次轻量 LLM）
     if r.task == "chit_chat":
@@ -59,36 +56,18 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
 
     emit("fetch", "正在查数据…")
     with span("fetch"):
-        docs = db.asof_docs(r.code, as_of, k=10) if (tpl.needs_docs and r.code) else []
-        fin = (db.asof_financials(r.code, as_of)
-               if (tpl.needs_financials and r.code) else {})
+        # 自算估值仍由代码注入（作为"自算估值"证据）；其余数据由分析师通过工具按需拉取
         val = db.asof_valuation(r.code, as_of) if r.code else {}
-        ind = indicators(r.code, as_of) if r.code else {}
-        # market_event：拉市场数据（指数 / 板块 / 新闻 / 公告），不依赖股票代码
-        market_index = db.asof_index(as_of) if r.task == "market_event" else []
-        market_boards = (db.board_pct_changes(as_of, k=8)
-                         if r.task == "market_event" else [])
-        _since = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=60)
-                  ).strftime("%Y-%m-%d") if r.task == "market_event" else None
-        # 新闻查询窗口：跟着用户的时间表达走（今天→3天 / 最近→14天）
-        _news_since = (resolve_news_since(user_text, as_of)
-                       if r.task == "market_event" else None)
-        market_news = (db.news_since(_news_since, k=30)
-                       if r.task == "market_event" else [])
-        market_announcements = (db.search_docs(user_text, as_of, k=5, since=_since)
-                                if r.task == "market_event" else [])
-        # 板块问题：额外搜该板块成分股的近期公告，解释"为什么涨跌"
-        _board = _board_name(user_text) if r.task == "market_event" else None
-        if _board:
-            market_announcements.extend(db.board_announcements(_board, as_of))
+        docs: list = []
+        fin: dict = {}
+        ind: dict = {}
+        market_index: list = []
+        market_boards: list = []
+        market_news: list = []
+        market_announcements: list = []
 
-    # evidence_ids：分析师可引用的全部证据（个股公告 + 市场数据）
-    evidence_ids = [d["art_code"] for d in docs]
-    if r.task == "market_event":
-        evidence_ids += [f"index:{x['secid']}" for x in market_index]
-        evidence_ids += [f"board:{b['board_code']}" for b in market_boards]
-        evidence_ids += [f"news:{i}" for i in range(len(market_news))]
-        evidence_ids += [d["doc_id"] for d in market_announcements]
+    # 证据 id 由各分析师的工具结果收集（BaseAgent），这里留空兜底
+    evidence_ids: list = []
 
     # analysts（skip on fail）→ debate（skip）→ manager（no_view 兜底）
     emit("analysts", "三个分析师正在分析…")

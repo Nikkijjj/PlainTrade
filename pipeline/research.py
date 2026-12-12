@@ -151,38 +151,11 @@ def research(ctx: dict) -> ArgDoc:
             pass
 
     evidence: list[Evidence] = []
-    if task == "market_event":
-        # 指数 / 板块 / 新闻 / 公告 → 市场证据。publish_time 用真实数据日。
-        for idx in ctx.get("market_index", []):
-            evidence.append(Evidence(
-                id=f"index:{idx['secid']}", source=idx['name'], doc_type="market_data",
-                publish_time=idx.get("date", ctx["as_of"][:10]),
-                quote=f"close={idx.get('close')}, pct_chg={idx.get('pct_chg')}%"))
-        for b in ctx.get("market_boards", []):
-            evidence.append(Evidence(
-                id=f"board:{b['board_code']}", source=b['board_name'],
-                doc_type="market_data",
-                publish_time=b.get("date", ctx["as_of"][:10]),
-                quote=f"pct_chg={b.get('pct_chg')}%"))
-        for i, n in enumerate(ctx.get("market_news", [])):
-            evidence.append(Evidence(
-                id=f"news:{i}", source=n.get("title", ""), doc_type="news",
-                publish_time=(n.get("time") or ctx["as_of"])[:10],
-                quote=(n.get("summary") or n.get("title") or "")[:120],
-                url=n.get("url", "") or ""))
-        for d in ctx.get("market_announcements", []):
-            evidence.append(Evidence(
-                id=d["doc_id"], source=d["title"], doc_type="announcement",
-                publish_time=d.get("publish_time", ctx["as_of"][:10]),
-                quote=(d.get("snippet") or d["title"])[:200],
-                url=d.get("url", "") or ""))
-    else:
-        for d in ctx.get("docs", []):
-            evidence.append(Evidence(
-                id=d["art_code"], source=d["title"], doc_type="announcement",
-                publish_time=d["publish_time"],
-                quote=(d.get("content") or d["title"])[:200],
-                url=d.get("url", "") or ""))
+    # 证据由代码从分析师的工具结果里组装（LLM 编不出来）
+    for m in messages:
+        evidence.extend(m.evidence)
+    # 自算估值仍然由代码注入（不是工具结果）
+    if task != "market_event":
         val = ctx.get("valuation") or {}
         if val:
             evidence.append(Evidence(
