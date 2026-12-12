@@ -138,9 +138,10 @@ def trade_dates(start: str, end: str) -> list[str]:
 
 
 def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -> list[dict]:
-    """FTS5 检索（必须带 as_of 约束）。返回 doc_id/title/publish_time/snippet/score。
+    """FTS5 检索（必须带 as_of 约束）。返回 doc_id/title/publish_time/url/snippet/score。
 
     since：可选时间下界（如 as_of 前 60 天），避免搜出与当下无关的旧公告。
+    url 用于「依据可跳转」：市场分析师的公告证据直接取这一列。
     """
     if not (query or "").strip():
         return []

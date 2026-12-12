@@ -149,3 +149,40 @@ def test_clear_cache_allows_reload() -> None:
 def test_d08_required_terms(text: str) -> None:
     """D-08 验收点名的几个行话必须检出。"""
     assert detect(text), f"未检出：{text}"
+
+
+# ── enrich：补齐「失效条件」与短路分支 ────────────────
+def _plain_brief(**kw):
+    from contracts.brief import PlainBrief
+
+    base = {"task": "stock_outlook", "one_liner": "生意还行", "stance_plain": "",
+            "confidence_plain": {"value": "", "anchor": ""}}
+    base.update(kw)
+    return PlainBrief(**base)
+
+
+def test_enrich_covers_invalidation_conditions() -> None:
+    """「什么情况下我们会错」里的术语以前完全漏标，现在必须覆盖。"""
+    b = _plain_brief(why=[{"point": "营收增速回落到 5%"}],
+                     what_would_change_our_mind=["下季度营收增速掉到 5% 以下"])
+    out = glossary_mod.enrich(b)
+    assert {"营收", "增速"} <= {c.term for c in out.glossary}
+    assert out.why[0].glossary_id
+
+
+def test_enrich_scans_terms_only_in_invalidation() -> None:
+    """只在失效条件里出现的术语，也必须建卡（证明扫描范围真的扩大了）。"""
+    b = _plain_brief(one_liner="生意还行", why=[{"point": "没什么特别的"}],
+                     what_would_change_our_mind=["换手率突然放大一倍"])
+    out = glossary_mod.enrich(b)
+    assert [c.term for c in out.glossary] == ["换手率"]
+
+
+def test_enrich_noop_without_jargon() -> None:
+    out = glossary_mod.enrich(_plain_brief(one_liner="今天天气不错"))
+    assert out.glossary == []
+
+
+def test_enrich_keeps_existing_glossary_id() -> None:
+    b = _plain_brief(why=[{"point": "回撤 28%", "glossary_id": "manual"}])
+    assert glossary_mod.enrich(b).why[0].glossary_id == "manual"

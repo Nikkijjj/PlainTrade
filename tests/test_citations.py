@@ -5,6 +5,8 @@ fixtures / api mock / legacy ui/blocks.py 一行都不用动。
 """
 from __future__ import annotations
 
+import pytest
+
 from contracts.brief import Citation, PlainBrief
 
 
@@ -47,3 +49,21 @@ def test_label_aligns_with_citations() -> None:
         sources=[Citation(label="公告 A", url="https://a"), Citation(label="估值 B")],
     )
     assert [s.label for s in b.sources] == b.citations
+
+
+def test_search_docs_carries_url() -> None:
+    """回归：市场事件的公告证据取自全文检索，那一列也必须带 url。
+
+    之前 search_docs 只 SELECT doc_id/title/snippet/score，导致事件类回答的
+    公告依据全部显示「无原文」。没有数据快照时跳过（不阻塞 CI）。
+    """
+    from pathlib import Path
+
+    if not Path("data_files/plantrade.db").exists():
+        pytest.skip("无数据快照，跳过集成检查")
+    from data import db
+
+    rows = db.search_docs("报告", "2025-06-01", k=1)
+    if not rows:
+        pytest.skip("检索无命中，跳过")
+    assert rows[0].get("url", "").startswith("http")

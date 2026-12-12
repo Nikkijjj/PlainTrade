@@ -99,8 +99,48 @@ def test_two_sessions_are_isolated(store) -> None:
 
 
 def test_no_user_assets_stored_by_design(store) -> None:
-    """合规：能落盘的只有问题/回答/时间戳，没有资产字段。"""
+    """合规：落盘字段只有问题/回答/时间戳，没有资产字段。"""
     s = store.new_session()
     store.add_turn(s["id"], "user", "我有 10 万该怎么分配？")
     row = store.get_session(s["id"])["turns"][0]
     assert set(row) == {"role", "text", "created_at", "brief"}
+
+
+# ── 合规：金额与持仓必须先脱敏再落盘 ──────────────────
+def test_amount_is_redacted_before_storage(store) -> None:
+    """用户说「我有 10 万」时，库里不能留下这个数字（红线：不存资产信息）。"""
+    s = store.new_session()
+    store.add_turn(s["id"], "user", "我有 10 万，该怎么分配？")
+    text = store.get_session(s["id"])["turns"][0]["text"]
+    assert "10" not in text and "万" not in text
+    assert store.REDACTED in text
+
+
+def test_holdings_are_redacted(store) -> None:
+    s = store.new_session()
+    store.add_turn(s["id"], "user", "我手里有 500 股茅台，成本 1600 元")
+    text = store.get_session(s["id"])["turns"][0]["text"]
+    for leaked in ("500", "1600", "股", "元"):
+        assert leaked not in text
+
+
+def test_title_is_redacted_too(store) -> None:
+    """标题是从用户原话截的，也必须脱敏，否则照样泄露。"""
+    s = store.new_session()
+    store.add_turn(s["id"], "user", "我有 1000 万想配置一下")
+    assert "1000" not in store.get_session(s["id"])["title"]
+
+
+def test_redact_keeps_stock_code_and_date(store) -> None:
+    """股票代码、日期、百分比不能被误伤。"""
+    s = store.new_session()
+    q = "600519 在 2026 年 12 月的回撤是多少？"
+    store.add_turn(s["id"], "user", q)
+    assert store.get_session(s["id"])["turns"][0]["text"] == q
+
+
+def test_assistant_text_not_redacted(store) -> None:
+    """回答里的行情数字是公开数据，不该被抹掉。"""
+    s = store.new_session()
+    store.add_turn(s["id"], "assistant", "营收 1231 亿元，同比增长 12%")
+    assert "1231 亿元" in store.get_session(s["id"])["turns"][0]["text"]
