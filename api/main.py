@@ -201,7 +201,9 @@ def ask_stream(req: AskRequest):
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(FRONTEND / "index.html")
+    # no-cache：避免浏览器缓存旧版 index.html（迭代期前端经常改）
+    return FileResponse(FRONTEND / "index.html",
+                        headers={"Cache-Control": "no-cache"})
 
 
 if FRONTEND.exists():

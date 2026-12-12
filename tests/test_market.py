@@ -52,7 +52,7 @@ def test_research_market_event_produces_argdoc(monkeypatch: pytest.MonkeyPatch) 
          "close": 1812.0, "pct_chg": -12.5},
     ])
     monkeypatch.setattr("data.db.board_pct_changes", lambda as_of, k=8: [])
-    monkeypatch.setattr("data.db.news_since", lambda since, k=30: [])
+    monkeypatch.setattr("data.db.news_since", lambda since, k=30, until=None: [])
     monkeypatch.setattr("data.db.search_docs", lambda *a, **kw: [])
     monkeypatch.setattr("data.db.board_announcements", lambda *a, **kw: [])
 

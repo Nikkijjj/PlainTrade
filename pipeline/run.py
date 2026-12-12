@@ -22,6 +22,25 @@ from pipeline.research import (allocation_brief, chit_chat_brief, research)
 from pipeline.time_resolve import resolve_as_of
 
 
+def _trading_day_note(as_of: str) -> str:
+    """非交易日（周末/节假日停盘）的说明；正常工作日返回空串。"""
+    from datetime import date as _date
+    weekday_cn = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    d = _date.fromisoformat(as_of[:10])
+    latest = db.latest_data_date()
+    latest_cn = ""
+    if latest:
+        try:
+            latest_cn = weekday_cn[_date.fromisoformat(latest).weekday()]
+        except ValueError:
+            latest_cn = ""
+    if d.weekday() in (5, 6):
+        return (f"今天{weekday_cn[d.weekday()]}为非交易日，"
+                f"行情数据截至最近交易日 {latest}"
+                + (f"（{latest_cn}）。" if latest_cn else "。"))
+    return f"今天为非交易日，行情数据截至最近交易日 {latest}。"
+
+
 def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
     """一次完整请求。live 模式会在取数前按 TTL 增量刷新（唯一碰网络的地方）。"""
     def emit(stage: str, label: str) -> None:
@@ -97,8 +116,8 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
                         invalidation_conditions=["出现可验证的新证据后，重新评估"],
                         information_gaps=[f"研究链路失败：{type(e).__name__}: {e}"])
 
-    # 按需补公告正文：被引用的公告若无原文，现场拉取并记录触发原因（最多 3 篇）
-    if argdoc.evidence:
+    # 按需补公告正文：只在 live 模式现场拉取；replay 模式不联网（评测铁律）
+    if argdoc.evidence and settings.mode == "live":
         try:
             from data.content_fetch import fetch_cited
             fetch_cited(argdoc.evidence, user_text)
@@ -108,6 +127,10 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
     emit("summarize", "正在组织语言…")
     with span("summarize"):
         one_liner, stance_plain, conf = summarize.summarize(argdoc)
+
+    # 非交易日（周末/停盘）补一句说明；正常工作日不加
+    if r.task == "market_event" and one_liner and not db.is_trading_day(as_of[:10]):
+        one_liner = _trading_day_note(as_of) + one_liner
 
     emit("chart", "正在生成图表…")
     # skip / 数据不够 → 空列表，前端不显示空块
@@ -128,11 +151,12 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         if escalated:
             not_do.append("你问的属于买卖操作，我给不出不越界的答案，判断留给你。")
 
-    # 依据：只列出被 claim 实际引用的证据；若都为空，退回只列指数（永远相关）
+    # 依据：被 claim 引用的证据 + 带 url 的新闻/公告（可点链接，manager 漏引也要展示）
     used_ids = {eid for c in argdoc.claims for eid in c.evidence}
-    if used_ids:
-        cited = [e for e in argdoc.evidence if e.id in used_ids]
-    else:
+    cited = [e for e in argdoc.evidence
+             if e.id in used_ids
+             or (e.url and e.doc_type in ("news", "announcement"))]
+    if not cited:
         cited = [e for e in argdoc.evidence if e.id.startswith("index:")]
 
     # 术语卡：只标注、不改写（R-07）。统一交给 enrich()，

@@ -144,10 +144,10 @@
   <footer>
     <div class="composer">
       <div class="chips" id="chips">
-        <button class="chip" data-q="今天科技股跌这么多，怎么了？">今天科技股跌这么多，怎么了？</button>
         <button class="chip" data-q="600519 这只怎么样？">600519 这只怎么样？</button>
+        <button class="chip" data-q="今天上证指数怎么样？">今天上证指数怎么样？</button>
+        <button class="chip" data-q="今天哪些板块涨得最好？">今天哪些板块涨得最好？</button>
         <button class="chip" data-q="我手上有 10 万，该怎么分配？">我手上有 10 万，该怎么分配？</button>
-        <button class="chip" data-q="为什么今天会跌？">为什么今天会跌？</button>
       </div>
       <div class="box">
         <textarea id="input" rows="1" placeholder="问点什么…"></textarea>
@@ -176,29 +176,9 @@ let SESSION = localStorage.getItem("pt_session") || null;   // 当前会话（D-
 
 /* ── 演示快照：后端未就绪时也能看界面 ─────────────── */
 const MOCK = {
-  "今天科技股跌这么多，怎么了？": {
-    task: "market_event",
-    one_liner: "跌的不是你那一只。今天创业板指跌 5.2%，你所在的科技板块 9 成个股都在跌。",
-    stance_plain: "这次我们不猜原因",
-    confidence_plain: {value: "说不出高下", anchor: "证据互相打平，等于没结论"},
-    why: [
-      {point: "创业板指当日跌 5.2%，为近 12 个月最大单日跌幅。", evidence: ["e1"]},
-      {point: "成交额是近 20 日均值的 1.8 倍，属恐慌性放量。", evidence: ["e2"]}
-    ],
-    charts: [{spec: {decision: "emit", need_type: "attribution",
-                     caption: "六个板块全在跌，说明这不是某个行业的问题，是整体性的。"},
-              image_path: (window.__IMAGES__ || {}).bars || ""}],
-    what_would_change_our_mind: ["如果只有科技板块跌、其他板块平稳，那就不是系统性下跌。"],
-    what_you_should_not_do: ["不要因为跌得多就加仓——恐慌既不是买入理由，也不是卖出理由。"],
-    glossary: [{id: "t1", term: "创业板指", plain: "一批成长型公司组成的指数", analogy: "一个班的平均分"}],
-    citations: ["创业板指日线 · 2025-04-07 收盘：−5.2%",
-                "板块行情 · 2025-04-07：半导体 −6.8%、软件服务 −6.1%"]
-  },
   "600519 这只怎么样？": {
     task: "stock_outlook",
     one_liner: "生意还在增长，但速度慢下来了，估值可能已经把较好的预期算进去了。",
-    stance_plain: "谨慎偏乐观",
-    confidence_plain: {value: "大概六成", anchor: "六成约等于抛硬币偏一点，不是「很确定」"},
     why: [
       {point: "最新一期营收比去年同期多 12%，增速比上季度回落 3 个百分点。", evidence: ["e1"]},
       {point: "现在的价格里已经包含了很多人的期待（PE 22 倍）。", evidence: ["e2"]}
@@ -212,22 +192,49 @@ const MOCK = {
     citations: ["2024 年年度报告 · 披露日 2025-03-11",
                 "资产负债表 · 2024Q3：净资产 4905 亿，PE 22.0 / PB 7.19"]
   },
-  "为什么今天会跌？": {
+  "今天上证指数怎么样？": {
     task: "market_event",
-    one_liner: "查了当天的公告和新闻，没有找到能解释这次下跌的具体事件。",
-    stance_plain: "没有明确看法",
-    confidence_plain: {value: "没有明确看法", anchor: "证据不够，我们就不给方向"},
+    one_liner: "上证指数收报 3211.43 点，当日下跌 1.57%。",
     why: [
-      {point: "当天相关公司没有重大事项公告。", evidence: ["e1"]},
-      {point: "媒体报道给出三种互相矛盾的解释，均无官方确认。", evidence: ["e2"]}
+      {point: "上证指数收报 3211.43 点，当日下跌 1.57%。", evidence: ["index:1.000001"]},
+      {point: "深证成指、创业板指同步收跌，属整体性下跌。", evidence: ["index:0.399001"]}
     ],
-    charts: [{spec: {decision: "skip", need_type: "no_attribution",
-                     reason: "归因状态为 unknown，出图会造成确定性错觉",
-                     caption: ""}, image_path: ""}],
+    charts: [{spec: {decision: "emit", need_type: "trend",
+                     caption: "近半年走势"},
+              image_path: (window.__IMAGES__ || {}).bars || ""}],
     what_would_change_our_mind: [],
-    what_you_should_not_do: ["不要在没弄清原因时因为恐慌而操作。"],
+    what_you_should_not_do: [],
     glossary: [],
-    citations: ["公告检索 · 当日无重大事项公告", "新闻检索 · 3 条报道给出 3 种解释"]
+    citations: ["上证指数"]
+  },
+  "今天哪些板块涨得最好？": {
+    task: "market_event",
+    one_liner: "今日领涨方向集中在电池链：蓄电池及其他电池 +4.64%、白色家电 +3.77%，消费与成长各有表现。",
+    why: [
+      {point: "蓄电池及其他电池 +4.64%、白色家电 +3.77%、电池 +0.72%，领涨。", evidence: ["board:BK1306"]},
+      {point: "白酒Ⅲ -1.68%、计算机设备 -1.03%，跌幅居前。", evidence: ["board:BK1575"]}
+    ],
+    charts: [{spec: {decision: "emit", need_type: "bars",
+                     caption: "当日各板块涨跌幅"},
+              image_path: (window.__IMAGES__ || {}).bars || ""}],
+    what_would_change_our_mind: [],
+    what_you_should_not_do: [],
+    glossary: [],
+    citations: ["蓄电池及其他电池", "白色家电", "白酒Ⅲ"]
+  },
+  "我手上有 10 万，该怎么分配？": {
+    task: "allocation_literacy",
+    one_liner: "先按用途和期限分桶，再谈分散；结合当前市场，不急于追涨。",
+    why: [
+      {point: "当前市场内需消费与成长方向领涨，但短期涨多后波动风险在累积。", evidence: []},
+      {point: "短期要用的钱保持流动性，长期闲钱才做分散配置。", evidence: []},
+      {point: "海外利率偏紧，对波动敏感的钱要更保守。", evidence: []}
+    ],
+    charts: [],
+    what_would_change_our_mind: [],
+    what_you_should_not_do: ["这不是让你买或卖；我也不会给具体仓位比例。"],
+    glossary: [],
+    citations: []
   }
 };
 
