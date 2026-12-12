@@ -244,6 +244,7 @@ function safeUrl(u) {
 
 /* 术语卡：只解释词义，不夹带结论或建议。内容一律走 textContent，不拼 HTML。 */
 const GLOSS = Object.create(null);
+let BRIEF_SEQ = 0;                 // 每条 brief 独立命名空间，避免 g1/g2 互相覆盖
 let gcardEl = null, gcardFor = null;
 
 function registerGlossary(list) {
@@ -324,7 +325,10 @@ window.addEventListener("scroll", closeCard, {passive: true});
 window.addEventListener("resize", closeCard, {passive: true});
 
 function renderBrief(b) {
-  const g = b.glossary || [];
+  // 每条回答一个命名空间：每条 brief 的卡片都从 g1 编号，共用一个 GLOSS 会互相覆盖，
+  // 导致点旧回答里的术语却弹出新回答的解释（多轮对话与历史回放都会踩）。
+  const ns = "b" + (++BRIEF_SEQ) + ":";
+  const g = (b.glossary || []).map(x => ({ ...x, id: ns + x.id }));
   registerGlossary(g);
   const parts = [];
   parts.push(`<p class="lead">${withGlossary(b.one_liner, g)}</p>`);
@@ -349,7 +353,7 @@ function renderBrief(b) {
     const s = c.spec || {};
     if (s.decision === "emit" && c.image_path) {
       parts.push(`<div class="fig"><img src="${c.image_path}" alt="图表" />
-        ${s.caption ? `<div class="cap">${esc(s.caption)}</div>` : ""}</div>`);
+        ${s.caption ? `<div class="cap">${withGlossary(s.caption, g)}</div>` : ""}</div>`);
     } else {
       parts.push(`<div class="nochart"><div class="big">这次不出图</div>
         <div style="font-size:13px;max-width:420px;margin:0 auto">

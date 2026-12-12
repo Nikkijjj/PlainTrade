@@ -113,11 +113,17 @@ def _resolve_session(sid: str | None) -> str:
 
 
 def _save_turn(sid: str, query: str, brief) -> None:
-    """会话落盘失败不能影响这次回答 —— 历史是附加价值，不是主链路。"""
+    """会话落盘失败不能影响这次回答 —— 历史是附加价值，不是主链路。
+
+    回答 payload 也要洗：用户可能把资产数字写进问题，回答再复述一遍，
+    只脱敏用户原话而放过 payload，等于留了后门。
+    """
     try:
+        tokens = chat_store.asset_tokens(query)
+        payload = chat_store.scrub(brief.model_dump(mode="json"), tokens)
+        text = chat_store.scrub(brief.one_liner, tokens)
         chat_store.add_turn(sid, "user", query)
-        chat_store.add_turn(sid, "assistant", brief.one_liner,
-                            brief.model_dump(mode="json"))
+        chat_store.add_turn(sid, "assistant", text, payload)
     except Exception:                                   # noqa: BLE001
         pass
 
