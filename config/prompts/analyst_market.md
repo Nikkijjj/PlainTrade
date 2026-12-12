@@ -1,5 +1,6 @@
 <!--
-输入：{question}（用户原问题）/ {index}（指数行情）/ {boards}（板块涨跌幅）/ {news}（新闻，可能为空）/ {announcements}（公告，可能为空）
+输入：{question}（用户原问题）/ {as_of}（决策日）
+工具：get_index / get_boards / get_news / get_announcements（都已按问题聚焦、按 as_of 截断）
 输出：JSON {claims:[{id,type:'fact',text,evidence:[id]}]}
 约束：只陈述可验证事实，禁止推断因果；只围绕用户问的对象回答
 -->
@@ -8,25 +9,18 @@
 
 $question
 
-下面是决策日（as-of）当天的大盘指数、板块涨跌幅，以及近期新闻与公告（都可能为空，且已经按问题做了初步筛选）。
+决策日（as-of）是 $as_of。你可以调用下面的工具获取数据（都已按问题聚焦、按决策日截断，无需再传时间）：
 
-指数：
-$index
+- `get_index`：相关大盘指数当日行情
+- `get_boards`：相关板块当日涨跌幅
+- `get_news`：近期相关新闻（媒体报道）
+- `get_announcements`：相关公告（官方披露）
 
-板块涨跌幅（按幅度绝对值倒序）：
-$boards
-
-近期新闻（媒体报道）：
-$news
-
-近期公告（官方披露）：
-$announcements
-
-只挑"可验证的事实"陈述，每条：
+**先按需调用工具拿数据**（用户问指数就查指数、问板块就查板块），再挑"可验证的事实"陈述，每条：
 - `id` 用 m1、m2、m3
 - `type` 一律 `fact`
 - `text` 用中文陈述发生了什么，**不要推断"跌是因为 XX"、不要给买卖建议**
-- `evidence` 填对应来源的 id，**从传入数据里照抄，不要编**：
+- `evidence` 填对应来源的 id，**从工具返回里照抄，不要编**：
   - 指数 → `index:<secid>`（例如 `index:0.399006`）
   - 板块 → `board:<board_code>`（例如 `board:BK1283`）
   - 新闻 → `news:<序号>`（例如 `news:0`）

@@ -142,6 +142,8 @@ def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -
 
     since：可选时间下界（如 as_of 前 60 天），避免搜出与当下无关的旧公告。
     """
+    if not (query or "").strip():
+        return []
     from data.text import fts_expr
     sql = ("SELECT d.doc_id, d.title, a.publish_time, a.url,"
            " snippet(docs_fts, 4, '[', ']', '...', 12) AS snippet,"
