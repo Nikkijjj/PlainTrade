@@ -9,7 +9,7 @@ D-03：链路首次打通。质量可以差，但不能抛异常；任一 node �
 from __future__ import annotations
 
 from adapt import summarize
-from adapt.glossary import build as build_glossary
+from adapt.glossary import enrich
 from agents.router import route
 from config.settings import settings
 from contracts.argdoc import ArgDoc, Stance
@@ -135,21 +135,20 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
     else:
         cited = [e for e in argdoc.evidence if e.id.startswith("index:")]
 
-    # 术语卡：只标注、不改写（R-07）。同一术语全篇只给一张卡，why 指到首个命中。
+    # 术语卡：只标注、不改写（R-07）。统一交给 enrich()，
+    # 它会把 结论 + 理由 + 失效条件 一起扫（之前只扫前两项，会漏标）。
     claims = argdoc.claims[:3]
-    glossary, first_ids = build_glossary([one_liner] + [c.text for c in claims])
 
-    return PlainBrief(
+    brief = PlainBrief(
         task=r.task,
         one_liner=one_liner,
         stance_plain=stance_plain,
         confidence_plain=conf,
-        why=[WhyPoint(point=c.text, evidence=c.evidence, glossary_id=first_ids[i + 1])
-             for i, c in enumerate(claims)],
+        why=[WhyPoint(point=c.text, evidence=c.evidence) for c in claims],
         charts=blocks,
         what_would_change_our_mind=change_mind,
         what_you_should_not_do=not_do,
-        glossary=glossary,
+        glossary=[],
         # 只列被 claim 引用的证据（上游逻辑）；sources 必须用同一个 cited，
         # 否则 label 和 citations 对不上，前端会把链接挂到错的行上。
         citations=[e.source for e in cited],
@@ -165,3 +164,4 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
                "evidence_ids": [e.id for e in argdoc.evidence],
                "escalation_hits": escalated},
     )
+    return enrich(brief)

@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from adapt.glossary import enrich
 from contracts.argdoc import ArgDoc, Evidence
 from contracts.brief import ConfidencePlain, PlainBrief, WhyPoint
 from data import db
@@ -242,14 +243,14 @@ def chit_chat_brief(user_text: str, as_of: str) -> PlainBrief:
         one_liner = chat.one_liner or default
     except Exception:                               # noqa: BLE001
         one_liner = default
-    return PlainBrief(
+    return enrich(PlainBrief(
         task="chit_chat",
         one_liner=one_liner,
         stance_plain="",
         confidence_plain=ConfidencePlain(value="", anchor=""),
         what_you_should_not_do=[],
         audit={"run_id": current_run_id(), "mode": "chit_chat", "as_of": as_of},
-    )
+    ))
 
 
 def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
@@ -266,7 +267,7 @@ def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
         r = complete_json("allocation_literacy", _Alloc, user_text=user_text)
     except Exception:                                   # noqa: BLE001
         r = _Alloc()
-    return PlainBrief(
+    return enrich(PlainBrief(
         task="allocation_literacy",
         one_liner=r.one_liner or default,
         stance_plain="",
@@ -274,4 +275,4 @@ def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
         why=[WhyPoint(point=p, evidence=[]) for p in (r.points or [])],
         what_you_should_not_do=["这不是让你买或卖；我也不会给具体仓位比例。"],
         audit={"run_id": current_run_id(), "mode": "allocation_literacy", "as_of": as_of},
-    )
+    ))
