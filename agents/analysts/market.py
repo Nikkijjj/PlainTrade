@@ -67,13 +67,19 @@ class MarketAnalyst(BaseAgent):
         index, boards = _focus_market(question, db.asof_index(as_of),
                                       db.board_pct_changes(as_of, k=8))
         news_since = resolve_news_since(question, as_of)
-        news = _focus_news(question, db.news_since(news_since, k=30))
+        news = _focus_news(question, db.news_since(news_since, k=30, until=as_of))
         since = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=60)
                  ).strftime("%Y-%m-%d")
         announcements = db.search_docs(question, as_of, k=5, since=since)
         board = _board_name(question)
         if board:
             announcements.extend(db.board_announcements(board, as_of))
+        # 板块近期走势（近约两周），用于解释"为什么涨跌"
+        _trend_start = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=15)
+                        ).strftime("%Y-%m-%d")
+        trends = []
+        for b in boards:
+            trends.extend(db.board_series(b["board_code"], _trend_start, as_of[:10]))
 
         return [
             BoundTool("get_index", "取相关大盘指数当日行情（已按问题聚焦）",
@@ -84,6 +90,10 @@ class MarketAnalyst(BaseAgent):
                       {"type": "object", "properties": {}, "required": []},
                       "list[{board_code, board_name, pct_chg, date}]",
                       fn=lambda: boards, to_evidence=_board_to_evidence),
+            BoundTool("get_board_trend", "取相关板块近约两周每日涨跌幅走势（判断是单日波动还是趋势）",
+                      {"type": "object", "properties": {}, "required": []},
+                      "list[{date, board_code, board_name, pct_chg}]",
+                      fn=lambda: trends),
             BoundTool("get_news", "取近期相关新闻（已按问题聚焦）",
                       {"type": "object", "properties": {}, "required": []},
                       "list[{time, title, summary, url}]",

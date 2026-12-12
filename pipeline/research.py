@@ -254,7 +254,8 @@ def chit_chat_brief(user_text: str, as_of: str) -> PlainBrief:
 
 
 def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
-    """钱怎么放：配置科普，不取数、不跑分析师，一次 LLM 给要点，失败落兜底。"""
+    """钱怎么放：取当前市场数据 → 结合配置原则做归因分析（不是背模板）。"""
+    from datetime import datetime, timedelta
     from pydantic import BaseModel
     from llm.structured import complete_json
 
@@ -262,9 +263,17 @@ def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
         one_liner: str = ""
         points: list[str] = []
 
-    default = "钱的安排先看你的目标和期限；我不替你做决定，但几个基本道理可以讲清楚。"
+    # 取当前市场数据（决策日最近交易日 + 近一周新闻）
+    index = db.asof_index(as_of)
+    boards = db.board_pct_changes(as_of, k=8)
+    _news_since = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=7)
+                   ).strftime("%Y-%m-%d")
+    news = db.news_since(_news_since, k=12, until=as_of)
+
+    default = "钱的安排先看你的目标和期限；结合当前市场，我可以给几点参考。"
     try:
-        r = complete_json("allocation_literacy", _Alloc, user_text=user_text)
+        r = complete_json("allocation_literacy", _Alloc,
+                          user_text=user_text, index=index, boards=boards, news=news)
     except Exception:                                   # noqa: BLE001
         r = _Alloc()
     return enrich(PlainBrief(
