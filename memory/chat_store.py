@@ -21,7 +21,6 @@ delete_session(sid) -> bool
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import uuid
 from contextlib import contextmanager
@@ -30,23 +29,11 @@ from pathlib import Path
 from typing import Iterator
 
 from config.settings import settings
+from memory.redaction import REDACTED, asset_tokens, redact, scrub
 
 CST = timezone(timedelta(hours=8))
 DB_NAME = "chat.db"
 TITLE_CHARS = 20
-
-# 合规红线：用户问题里的金额/持仓**先脱敏再落盘**。
-# 只匹配「数字/中文数词 + 单位」，所以股票代码（600519）、日期（2026年）不会误伤。
-_MONEY = re.compile(
-    r"(?:\d+(?:\.\d+)?|[零一二三四五六七八九十百千万亿两几]+)\s*"
-    r"(?:万元|万|亿元|亿|千元|千|元|块钱|块|w|W|股|手)"
-)
-REDACTED = "【金额已隐去】"
-
-
-def redact(text: str) -> str:
-    """把金额/持仓数字替换成占位符，返回可落盘的文本。"""
-    return _MONEY.sub(REDACTED, text or "")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(

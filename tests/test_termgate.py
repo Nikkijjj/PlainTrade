@@ -186,3 +186,11 @@ def test_enrich_noop_without_jargon() -> None:
 def test_enrich_keeps_existing_glossary_id() -> None:
     b = _plain_brief(why=[{"point": "回撤 28%", "glossary_id": "manual"}])
     assert glossary_mod.enrich(b).why[0].glossary_id == "manual"
+
+
+def test_enrich_scans_chart_caption() -> None:
+    """图表说明也是可见文字，里面的术语同样要能点开（第二轮评审指出）。"""
+    b = _plain_brief(charts=[{"spec": {"decision": "emit", "need_type": "risk",
+                                      "caption": "近一年回撤曲线（从历史高点算起）"}}])
+    out = glossary_mod.enrich(b)
+    assert [c.term for c in out.glossary] == ["回撤"]
