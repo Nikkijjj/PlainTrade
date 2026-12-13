@@ -12,6 +12,7 @@ from pipeline.research import _focus_market, _market_focus, research
 def _market_ctx() -> dict:
     return {
         "task": "market_event", "code": None, "as_of": "2025-04-08",
+        "question": "今天创业板怎么样",
         "docs": [], "financials": {}, "valuation": {}, "indicators": {},
         "market_index": [
             {"secid": "0.399006", "name": "创业板指", "date": "2025-04-07",
@@ -30,27 +31,49 @@ def _market_ctx() -> dict:
 
 def test_market_analyst_only_fact(monkeypatch: pytest.MonkeyPatch) -> None:
     """市场分析师只保留 fact，丢掉 inference（不做因果推断）。"""
-    payload = json.dumps({"claims": [
-        {"id": "m1", "type": "fact", "text": "创业板指跌 12.5%",
-         "evidence": ["index:0.399006"]},
-        {"id": "m2", "type": "inference", "text": "可能是流动性收紧导致",
-         "evidence": []},
-    ]})
-    monkeypatch.setattr("llm.structured.complete", lambda prompt_name, **kw: payload)
-    msg = MarketAnalyst().run(_market_ctx())
-    assert [c.type for c in msg.claims] == ["fact"]
-    assert msg.claims[0].text == "创业板指跌 12.5%"
+    from agents.analysts.market import _Payload
+    from contracts.argdoc import Claim
+    payload = _Payload(claims=[
+        Claim(id="m1", type="fact", text="创业板指跌 12.5%",
+              evidence=["index:0.399006"]),
+        Claim(id="m2", type="inference", text="可能是流动性收紧导致",
+              evidence=[]),
+    ])
+    claims = MarketAnalyst().parse(payload, {})
+    assert [c.type for c in claims] == ["fact"]
+    assert claims[0].text == "创业板指跌 12.5%"
 
 
 def test_research_market_event_produces_argdoc(monkeypatch: pytest.MonkeyPatch) -> None:
-    """market_event 走市场分析师，产出带证据的 ArgDoc，不再 no_view。"""
+    """market_event 走市场分析师：调工具拿证据 → 产出带证据的 ArgDoc，不再 no_view。"""
+    # mock DB：工具结果用假数据，不碰真实库
+    monkeypatch.setattr("data.db.asof_index", lambda as_of: [
+        {"secid": "0.399006", "name": "创业板指", "date": "2025-04-07",
+         "close": 1812.0, "pct_chg": -12.5},
+    ])
+    monkeypatch.setattr("data.db.board_pct_changes", lambda as_of, k=8: [])
+    monkeypatch.setattr("data.db.news_since", lambda since, k=30, until=None: [])
+    monkeypatch.setattr("data.db.search_docs", lambda *a, **kw: [])
+    monkeypatch.setattr("data.db.board_announcements", lambda *a, **kw: [])
 
+    # MarketAnalyst 第一次调 get_index，第二次输出最终 JSON
+    state = {"n": 0}
+
+    def fake_complete_with_tools(prompt_name, messages, tools=None, **kw):
+        state["n"] += 1
+        if state["n"] == 1:
+            return {"content": None, "tool_calls": [
+                {"id": "c1", "type": "function",
+                 "function": {"name": "get_index", "arguments": "{}"}}]}
+        return {"content": json.dumps({"claims": [
+            {"id": "m1", "type": "fact", "text": "创业板指跌 12.5%",
+             "evidence": ["index:0.399006"]}]}),
+            "tool_calls": []}
+
+    monkeypatch.setattr("llm.client.complete_with_tools", fake_complete_with_tools)
+
+    # manager 仍走 llm.structured.complete（complete_json 内部）
     def fake_complete(prompt_name: str, **kw: object) -> str:
-        if prompt_name == "analyst_market":
-            return json.dumps({"claims": [
-                {"id": "m1", "type": "fact", "text": "创业板指跌 12.5%",
-                 "evidence": ["index:0.399006"]},
-            ]})
         if prompt_name == "manager":
             return json.dumps({
                 "stance": "negative", "confidence": 0.7,

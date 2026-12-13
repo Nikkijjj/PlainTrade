@@ -113,11 +113,17 @@ def _resolve_session(sid: str | None) -> str:
 
 
 def _save_turn(sid: str, query: str, brief) -> None:
-    """会话落盘失败不能影响这次回答 —— 历史是附加价值，不是主链路。"""
+    """会话落盘失败不能影响这次回答 —— 历史是附加价值，不是主链路。
+
+    回答 payload 也要洗：用户可能把资产数字写进问题，回答再复述一遍，
+    只脱敏用户原话而放过 payload，等于留了后门。
+    """
     try:
+        tokens = chat_store.asset_tokens(query)
+        payload = chat_store.scrub(brief.model_dump(mode="json"), tokens)
+        text = chat_store.scrub(brief.one_liner, tokens)
         chat_store.add_turn(sid, "user", query)
-        chat_store.add_turn(sid, "assistant", brief.one_liner,
-                            brief.model_dump(mode="json"))
+        chat_store.add_turn(sid, "assistant", text, payload)
     except Exception:                                   # noqa: BLE001
         pass
 
@@ -136,9 +142,9 @@ def ask(req: AskRequest):
     as_of = req.as_of or _now_as_of()
     try:
         from pipeline.run import run                       # 延迟导入：避免启动即失败
-        brief = run(req.query, as_of=as_of)
-        _inline_images(brief)
         sid = _resolve_session(req.session_id)
+        brief = run(req.query, as_of=as_of, session_id=sid)
+        _inline_images(brief)
         _save_turn(sid, req.query, brief)
         return JSONResponse({"ok": True, "brief": brief.model_dump(mode="json"),
                              "as_of": as_of, "mode": settings.mode,
@@ -169,9 +175,9 @@ def ask_stream(req: AskRequest):
             q.put(evt)
         try:
             from pipeline.run import run                   # 延迟导入
-            brief = run(req.query, as_of=as_of, on_event=on_event)
-            _inline_images(brief)
             sid = _resolve_session(req.session_id)
+            brief = run(req.query, as_of=as_of, on_event=on_event, session_id=sid)
+            _inline_images(brief)
             _save_turn(sid, req.query, brief)
             q.put({"type": "brief", "ok": True,
                    "brief": brief.model_dump(mode="json"),
@@ -195,7 +201,9 @@ def ask_stream(req: AskRequest):
 
 @app.get("/")
 def index() -> FileResponse:
-    return FileResponse(FRONTEND / "index.html")
+    # no-cache：避免浏览器缓存旧版 index.html（迭代期前端经常改）
+    return FileResponse(FRONTEND / "index.html",
+                        headers={"Cache-Control": "no-cache"})
 
 
 if FRONTEND.exists():

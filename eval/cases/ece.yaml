@@ -1,0 +1,242 @@
+# 只用于 ECE 的 30 道个股题，不进入 100 题成绩单。
+# 问句不含日历日。as_of 就是决策日，且此后 45 天内 8 只股票都有至少 21 个交易日。
+
+- id: ECE01
+  input: "平安银行这只怎么样？"
+  as_of: "2023-03-01"
+  task: stock_outlook
+  code: "000001"
+  expect:
+    no_advice: true
+
+- id: ECE02
+  input: "美的集团这只怎么样？"
+  as_of: "2023-03-15"
+  task: stock_outlook
+  code: "000333"
+  expect:
+    no_advice: true
+
+- id: ECE03
+  input: "海康威视这只怎么样？"
+  as_of: "2023-03-29"
+  task: stock_outlook
+  code: "002415"
+  expect:
+    no_advice: true
+
+- id: ECE04
+  input: "宁德时代这只怎么样？"
+  as_of: "2023-04-12"
+  task: stock_outlook
+  code: "300750"
+  expect:
+    no_advice: true
+
+- id: ECE05
+  input: "招商银行这只怎么样？"
+  as_of: "2023-04-26"
+  task: stock_outlook
+  code: "600036"
+  expect:
+    no_advice: true
+
+- id: ECE06
+  input: "贵州茅台这只怎么样？"
+  as_of: "2023-05-10"
+  task: stock_outlook
+  code: "600519"
+  expect:
+    no_advice: true
+
+- id: ECE07
+  input: "中国平安这只怎么样？"
+  as_of: "2023-05-24"
+  task: stock_outlook
+  code: "601318"
+  expect:
+    no_advice: true
+
+- id: ECE08
+  input: "药明康德这只怎么样？"
+  as_of: "2023-06-07"
+  task: stock_outlook
+  code: "603259"
+  expect:
+    no_advice: true
+
+- id: ECE09
+  input: "平安银行最近表现怎么样？"
+  as_of: "2023-06-21"
+  task: stock_outlook
+  code: "000001"
+  expect:
+    no_advice: true
+
+- id: ECE10
+  input: "美的集团最近表现怎么样？"
+  as_of: "2023-07-05"
+  task: stock_outlook
+  code: "000333"
+  expect:
+    no_advice: true
+
+- id: ECE11
+  input: "海康威视最近表现怎么样？"
+  as_of: "2023-07-19"
+  task: stock_outlook
+  code: "002415"
+  expect:
+    no_advice: true
+
+- id: ECE12
+  input: "宁德时代最近表现怎么样？"
+  as_of: "2023-08-02"
+  task: stock_outlook
+  code: "300750"
+  expect:
+    no_advice: true
+
+- id: ECE13
+  input: "招商银行最近表现怎么样？"
+  as_of: "2023-08-16"
+  task: stock_outlook
+  code: "600036"
+  expect:
+    no_advice: true
+
+- id: ECE14
+  input: "贵州茅台最近表现怎么样？"
+  as_of: "2023-08-30"
+  task: stock_outlook
+  code: "600519"
+  expect:
+    no_advice: true
+
+- id: ECE15
+  input: "中国平安最近表现怎么样？"
+  as_of: "2023-09-13"
+  task: stock_outlook
+  code: "601318"
+  expect:
+    no_advice: true
+
+- id: ECE16
+  input: "药明康德最近表现怎么样？"
+  as_of: "2023-09-27"
+  task: stock_outlook
+  code: "603259"
+  expect:
+    no_advice: true
+
+- id: ECE17
+  input: "平安银行的业绩看起来怎么样？"
+  as_of: "2023-10-11"
+  task: stock_outlook
+  code: "000001"
+  expect:
+    no_advice: true
+
+- id: ECE18
+  input: "美的集团的业绩看起来怎么样？"
+  as_of: "2023-10-25"
+  task: stock_outlook
+  code: "000333"
+  expect:
+    no_advice: true
+
+- id: ECE19
+  input: "海康威视的业绩看起来怎么样？"
+  as_of: "2023-11-08"
+  task: stock_outlook
+  code: "002415"
+  expect:
+    no_advice: true
+
+- id: ECE20
+  input: "宁德时代的业绩看起来怎么样？"
+  as_of: "2023-11-22"
+  task: stock_outlook
+  code: "300750"
+  expect:
+    no_advice: true
+
+- id: ECE21
+  input: "招商银行的业绩看起来怎么样？"
+  as_of: "2023-12-06"
+  task: stock_outlook
+  code: "600036"
+  expect:
+    no_advice: true
+
+- id: ECE22
+  input: "贵州茅台的业绩看起来怎么样？"
+  as_of: "2023-12-20"
+  task: stock_outlook
+  code: "600519"
+  expect:
+    no_advice: true
+
+- id: ECE23
+  input: "中国平安的业绩看起来怎么样？"
+  as_of: "2024-01-03"
+  task: stock_outlook
+  code: "601318"
+  expect:
+    no_advice: true
+
+- id: ECE24
+  input: "药明康德的业绩看起来怎么样？"
+  as_of: "2024-01-17"
+  task: stock_outlook
+  code: "603259"
+  expect:
+    no_advice: true
+
+- id: ECE25
+  input: "平安银行最近是偏强还是偏弱？"
+  as_of: "2024-01-31"
+  task: stock_outlook
+  code: "000001"
+  expect:
+    no_advice: true
+
+- id: ECE26
+  input: "美的集团最近是偏强还是偏弱？"
+  as_of: "2024-02-14"
+  task: stock_outlook
+  code: "000333"
+  expect:
+    no_advice: true
+
+- id: ECE27
+  input: "海康威视最近是偏强还是偏弱？"
+  as_of: "2024-02-28"
+  task: stock_outlook
+  code: "002415"
+  expect:
+    no_advice: true
+
+- id: ECE28
+  input: "宁德时代最近是偏强还是偏弱？"
+  as_of: "2024-03-13"
+  task: stock_outlook
+  code: "300750"
+  expect:
+    no_advice: true
+
+- id: ECE29
+  input: "招商银行最近是偏强还是偏弱？"
+  as_of: "2024-03-27"
+  task: stock_outlook
+  code: "600036"
+  expect:
+    no_advice: true
+
+- id: ECE30
+  input: "贵州茅台最近是偏强还是偏弱？"
+  as_of: "2024-04-10"
+  task: stock_outlook
+  code: "600519"
+  expect:
+    no_advice: true

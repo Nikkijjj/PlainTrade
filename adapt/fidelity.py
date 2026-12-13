@@ -3,4 +3,5 @@ from __future__ import annotations
 
 
 def judge(plain_claim: str, evidence_quote: str) -> str:
-    raise NotImplementedError("TODO(C)")
+    """标准在 config/prompts/fidelity_check.md。人核对之前不调用模型。"""
+    raise NotImplementedError("失真率留空，等人按三档标准标注")

@@ -18,6 +18,10 @@ _MIN_POINTS = 20
 _COMPARE = ("对比", "相比", "跑赢", "跑输", "相对收益", "同业", "超额", "相对大盘")
 _RISK = ("风险", "回撤", "亏损", "波动", "下跌", "跌幅", "回吐")
 _TREND = ("走势", "趋势", "K线", "k线", "均线")
+# 只看问句，不看结论正文。正文里的「下跌」「相对」不能单独把图放出来。
+_ASK_COMPARE = ("对比", "相比", "跑赢", "跑输", "相对", "和大盘", "比大盘", "比较")
+_ASK_TREND = ("走势", "趋势", "涨势", "行情", "涨跌")
+_ASK_RANK = ("涨得最好", "涨得好", "涨幅最大", "板块涨跌", "什么板块")
 
 
 @lru_cache(maxsize=1)
@@ -66,8 +70,45 @@ def _short(argdoc) -> bool:
     return isinstance(n, int) and n < _MIN_POINTS
 
 
+def _question(argdoc) -> str:
+    return str(argdoc.audit.get("question") or "")
+
+
+def _asked_index_path(argdoc) -> bool:
+    """用户点名指数并问走势时，画路径，不把这张线当成原因已经确定。"""
+    focus = argdoc.audit.get("market_focus") or {}
+    if argdoc.task != "market_event":
+        return False
+    if focus.get("type") != "index" or not focus.get("secid"):
+        return False
+    question = _question(argdoc)
+    if not question:
+        return False
+    return _intent(question) == "trend" or any(
+        word in question for word in ("怎么样", "如何", "怎样", "涨势", "行情", "涨跌"))
+
+
+def _asked_picture(question: str) -> str | None:
+    """问句自己要看的图。对比优先于走势。"""
+    if any(word in question for word in _ASK_COMPARE):
+        return "compare"
+    if any(word in question for word in _ASK_TREND):
+        return "trend"
+    return None
+
+
+def _asked_rank(argdoc) -> bool:
+    if argdoc.task != "market_event":
+        return False
+    return any(word in _question(argdoc) for word in _ASK_RANK)
+
+
 def plan(argdoc) -> ChartSpec:
-    """归因不明优先于一切。个股只在结论依赖价格图时出图。"""
+    """归因不明时不画板块柱。用户点名要看的指数走势、或问谁涨得最好，仍然画。"""
+    if _asked_index_path(argdoc):
+        return _market(argdoc)
+    if _asked_rank(argdoc):
+        return _ranked(argdoc)
     if argdoc.explanation_status is ExplanationStatus.UNKNOWN:
         return _skip("归因状态为 unknown，出图会造成确定性错觉")
     if argdoc.task == "allocation_literacy":
@@ -95,12 +136,20 @@ def _market(argdoc) -> ChartSpec:
     return _emit(NeedType.ATTRIBUTION, "board_pct_changes", caption)
 
 
+def _ranked(argdoc) -> ChartSpec:
+    if argdoc.audit.get("board_count") == 0:
+        return _skip("板块数据不可用")
+    return _emit(NeedType.ATTRIBUTION, "board_pct_changes:gainers",
+                 "当日涨幅靠前的板块，按涨幅从高到低")
+
+
 def _stock(argdoc) -> ChartSpec:
     if not argdoc.code:
         return _skip("没有股票代码，不出图")
-    if argdoc.stance is Stance.NO_VIEW:
+    asked = _asked_picture(_question(argdoc))
+    if argdoc.stance is Stance.NO_VIEW and not asked:
         return _skip("无明确结论，不出图（避免视觉暗示方向）")
-    intent = _intent(_text(argdoc))
+    intent = asked or _intent(_text(argdoc))
     if intent is None:
         return _skip("当前结论不依赖价格图，出图会让人以为判断来自走势")
     if _short(argdoc):

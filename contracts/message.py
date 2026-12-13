@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from .argdoc import Claim
+from .argdoc import Claim, Evidence
 
 
 class AgentMessage(BaseModel):
@@ -14,6 +14,7 @@ class AgentMessage(BaseModel):
     as_of: str
     claims: list[Claim] = Field(default_factory=list)
     evidence_used: list[str] = Field(default_factory=list)
+    evidence: list[Evidence] = Field(default_factory=list)   # 工具结果里收集的证据
     notes: str = ""
     meta: dict = Field(default_factory=dict)
 

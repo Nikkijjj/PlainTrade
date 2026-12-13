@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Iterator
 
 from config.settings import settings
+from memory.redaction import REDACTED, asset_tokens, redact, scrub
 
 CST = timezone(timedelta(hours=8))
 DB_NAME = "chat.db"
@@ -121,20 +122,22 @@ def add_turn(session_id: str, role: str, text: str, payload: object = "") -> dic
         return None
     body = payload if isinstance(payload, str) else (
         json.dumps(payload, ensure_ascii=False) if payload else "")
+    # 用户原话先脱敏：金额/持仓不进库（assistant 的文案是我们自己生成的，不动）
+    safe = redact(text) if role == "user" else (text or "")
     ts = now()
     with _conn() as c:
         row = c.execute("SELECT title FROM sessions WHERE id=?", (session_id,)).fetchone()
         if row is None:
             return None
         c.execute("INSERT INTO turns(session_id,role,text,payload,created_at)"
-                  " VALUES(?,?,?,?,?)", (session_id, role, text or "", body, ts))
-        # 标题取第一句用户提问，之后不再改
+                  " VALUES(?,?,?,?,?)", (session_id, role, safe, body, ts))
+        # 标题取第一句用户提问，之后不再改（同样用脱敏后的文本）
         if role == "user" and not row["title"]:
             c.execute("UPDATE sessions SET title=?, updated_at=? WHERE id=?",
-                      (_title(text), ts, session_id))
+                      (_title(safe), ts, session_id))
         else:
             c.execute("UPDATE sessions SET updated_at=? WHERE id=?", (ts, session_id))
-    return {"role": role, "text": text or "", "created_at": ts}
+    return {"role": role, "text": safe, "created_at": ts}
 
 
 def list_sessions(limit: int = 30) -> list[dict]:

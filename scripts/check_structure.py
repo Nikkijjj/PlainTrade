@@ -31,7 +31,7 @@ REQUIRED = [
     "agents/analysts/disclosure.py", "agents/analysts/fundamental.py",
     "agents/analysts/technical.py",
     "adapt/__init__.py", "adapt/summarize.py", "adapt/termgate.py", "adapt/fidelity.py",
-    "adapt/chart.py", "adapt/render.py", "adapt/attribution.py",
+    "adapt/chart.py", "adapt/chart_stats.py", "adapt/render.py", "adapt/attribution.py",
     "guardrails/__init__.py", "guardrails/escalation.py",
     "pipeline/__init__.py", "pipeline/tasks.py", "pipeline/graph.py", "pipeline/run.py",
     "ui/__init__.py", "ui/app.py", "ui/blocks.py", "ui/debug.py",

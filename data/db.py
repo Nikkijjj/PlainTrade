@@ -137,11 +137,22 @@ def trade_dates(start: str, end: str) -> list[str]:
     return [r["date"] for r in rows]
 
 
+def is_trading_day(day: str) -> bool:
+    """判断某天是否交易日（index_daily 当天有没有行情数据）。"""
+    with connect() as c:
+        row = c.execute("SELECT 1 FROM index_daily WHERE date = ? LIMIT 1",
+                        (day[:10],)).fetchone()
+    return bool(row)
+
+
 def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -> list[dict]:
-    """FTS5 检索（必须带 as_of 约束）。返回 doc_id/title/publish_time/snippet/score。
+    """FTS5 检索（必须带 as_of 约束）。返回 doc_id/title/publish_time/url/snippet/score。
 
     since：可选时间下界（如 as_of 前 60 天），避免搜出与当下无关的旧公告。
+    url 用于「依据可跳转」：市场分析师的公告证据直接取这一列。
     """
+    if not (query or "").strip():
+        return []
     from data.text import fts_expr
     sql = ("SELECT d.doc_id, d.title, a.publish_time, a.url,"
            " snippet(docs_fts, 4, '[', ']', '...', 12) AS snippet,"
@@ -159,10 +170,17 @@ def search_docs(query: str, as_of: str, k: int = 10, since: str | None = None) -
     return [dict(r) for r in rows]
 
 
-def news_since(since: str, keyword: str | None = None, k: int = 20) -> list[dict]:
-    """近端新闻。警告：历史决策点禁止调用（新闻只有最近 40 天）。"""
+def news_since(since: str, keyword: str | None = None, k: int = 20,
+               until: str | None = None) -> list[dict]:
+    """近端新闻。警告：历史决策点禁止调用（新闻只有最近 40 天）。
+
+    until：可选上界（as_of），防止历史决策点读到未来新闻（前视偏差）。
+    """
     sql = "SELECT time, title, summary, media, url FROM news WHERE time >= ?"
     args: list = [since[:10] + " 00:00:00"]
+    if until:
+        sql += " AND time < ?"
+        args.append(_bound(until))
     if keyword:
         sql += " AND (title LIKE ? OR summary LIKE ?)"
         args += [f"%{keyword}%", f"%{keyword}%"]
@@ -172,12 +190,15 @@ def news_since(since: str, keyword: str | None = None, k: int = 20) -> list[dict
         rows = c.execute(sql, args).fetchall()
     return [dict(r) for r in rows]
 
-def board_pct_changes(as_of: str, k: int = 8) -> list[dict]:
-    """事件场景：as_of 当天各板块涨跌幅（按绝对值倒序）。
+def board_pct_changes(as_of: str, k: int = 8, order: str = "abs") -> list[dict]:
+    """事件场景：as_of 当天各板块涨跌幅。
 
+    order="abs" 按绝对值倒序，用来看波动最大的板块。
+    order="gainers" 按涨幅从高到低，用来回答「谁涨得最好」。
     取「<= as_of 的最近一个交易日」，避免周末/节假日取不到数据。
     返回含 date（用于 evidence.publish_time，保证早于 as_of）。
     """
+    sort = "d.pct_chg DESC" if order == "gainers" else "abs(d.pct_chg) DESC"
     with connect() as c:
         day = c.execute(f"SELECT max(date) FROM board_daily WHERE date {_date_bound(as_of)} ?",
                         (as_of[:10],)).fetchone()[0]
@@ -188,7 +209,20 @@ def board_pct_changes(as_of: str, k: int = 8) -> list[dict]:
             " COALESCE(b.board_name, d.board_code) AS board_name, d.pct_chg"
             " FROM board_daily d LEFT JOIN boards b USING(board_code)"
             " WHERE d.date = ? AND d.pct_chg IS NOT NULL"
-            " ORDER BY abs(d.pct_chg) DESC LIMIT ?", (day, k)).fetchall()
+            f" ORDER BY {sort} LIMIT ?", (day, k)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def board_series(board_code: str, start: str, end: str) -> list[dict]:
+    """板块近一段时间的每日涨跌幅（用于解释"为什么涨跌"的近期走势）。"""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT d.date, d.board_code,"
+            " COALESCE(b.board_name, d.board_code) AS board_name, d.pct_chg"
+            " FROM board_daily d LEFT JOIN boards b USING(board_code)"
+            " WHERE d.board_code = ? AND d.date BETWEEN ? AND ?"
+            " AND d.pct_chg IS NOT NULL ORDER BY d.date",
+            (board_code, start[:10], end[:10])).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -233,13 +267,14 @@ def board_announcements(board_name: str, as_of: str, k_per_stock: int = 2) -> li
 
     返回 dict 与 search_docs 对齐（doc_id/title/publish_time/snippet）。
     """
+    from data.text import announcement_snippet
     codes = board_stocks(board_name)
     out: list[dict] = []
     for code in codes:
         for d in asof_docs(code, as_of, k=k_per_stock):
             out.append({"doc_id": d["art_code"], "title": d["title"],
                         "publish_time": d["publish_time"],
-                        "snippet": (d.get("content") or d["title"])[:200],
+                        "snippet": announcement_snippet(d.get("content"), d["title"]),
                         "url": d.get("url", "") or ""})
     return out
 

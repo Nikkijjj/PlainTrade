@@ -15,7 +15,7 @@ from __future__ import annotations
 from typing import Sequence
 
 from adapt.termgate import detect
-from contracts.brief import GlossaryTerm
+from contracts.brief import GlossaryTerm, PlainBrief
 
 
 def build(texts: Sequence[str],
@@ -44,3 +44,22 @@ def build(texts: Sequence[str],
         first_ids.append(first)
 
     return glossary, first_ids
+
+
+def enrich(brief: PlainBrief, terms: Sequence[dict] | None = None) -> PlainBrief:
+    """给已有 PlainBrief 补术语卡：**结论 + 理由 + 失效条件 + 图表说明**都扫。
+
+    为什么要有这一层：之前只有 run.py 对「结论 + 理由」建卡，
+    「什么情况下我们会错」「图表 caption」里的术语、以及寒暄/配置科普两个短路分支全漏标。
+    统一走这里，所有出口口径一致；已带 glossary_id 的 why 点不覆盖。
+    """
+    texts = ([brief.one_liner]
+             + [w.point for w in brief.why]
+             + list(brief.what_would_change_our_mind)
+             + [c.spec.caption for c in brief.charts if c.spec.caption])
+    cards, first_ids = build(texts, terms)
+    if not cards:
+        return brief
+    why = [w.model_copy(update={"glossary_id": w.glossary_id or first_ids[1 + i]})
+           for i, w in enumerate(brief.why)]
+    return brief.model_copy(update={"glossary": cards, "why": why})

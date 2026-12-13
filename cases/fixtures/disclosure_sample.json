@@ -1,0 +1,80 @@
+{
+  "_comment": "公告分析师测试fixture：标准输入输出样例，供其他模块测试使用",
+  "docs": [
+    {
+      "art_code": "AN202410261234567890",
+      "code": "600519",
+      "title": "贵州茅台:2024年第三季度报告",
+      "notice_date": "2024-10-26",
+      "publish_time": "2024-10-26 00:00:00",
+      "doc_type": "announcement",
+      "url": "https://data.eastmoney.com/notices/detail/600519/AN202410261234567890.html",
+      "content": "年初至报告期末实现营业总收入123,120,000,000元，同比增长12.0%；归母净利润60,830,000,000元。",
+      "content_len": 500
+    },
+    {
+      "art_code": "AN202403151234567891",
+      "code": "600519",
+      "title": "关于2023年度利润分配预案的公告",
+      "notice_date": "2024-03-15",
+      "publish_time": "2024-03-15 00:00:00",
+      "doc_type": "announcement",
+      "url": "https://data.eastmoney.com/notices/detail/600519/AN202403151234567891.html",
+      "content": "董事会通过2023年度利润分配预案：拟以总股本为基数，每10股派发现金红利21.00元（含税）。",
+      "content_len": 300
+    },
+    {
+      "art_code": "AN202412011234567892",
+      "code": "600519",
+      "title": "关于股东减持股份的公告",
+      "notice_date": "2024-12-01",
+      "publish_time": "2024-12-01 00:00:00",
+      "doc_type": "announcement",
+      "url": "https://data.eastmoney.com/notices/detail/600519/AN202412011234567892.html",
+      "content": "",
+      "content_len": 0
+    }
+  ],
+  "expected_claims": [
+    {
+      "id": "c1",
+      "type": "fact",
+      "text": "2024年前三季度营业总收入1231.2亿元，同比增长12.0%",
+      "evidence": ["AN202410261234567890"]
+    },
+    {
+      "id": "c2",
+      "type": "fact",
+      "text": "2024年前三季度归母净利润608.3亿元",
+      "evidence": ["AN202410261234567890"]
+    },
+    {
+      "id": "c3",
+      "type": "fact",
+      "text": "董事会通过2023年度利润分配预案，每10股派21元现金",
+      "evidence": ["AN202403151234567891"]
+    },
+    {
+      "id": "c4",
+      "type": "fact",
+      "text": "公司发布股东减持公告（根据公告标题）",
+      "evidence": ["AN202412011234567892"]
+    }
+  ],
+  "invalid_examples": [
+    {
+      "_comment": "反例1：推断型claim（应被过滤）",
+      "id": "bad1",
+      "type": "inference",
+      "text": "营收增速放缓可能对估值产生压力",
+      "evidence": ["AN202410261234567890"]
+    },
+    {
+      "_comment": "反例2：编造evidence_id（应被drop_hallucinated过滤）",
+      "id": "bad2",
+      "type": "fact",
+      "text": "公司发布年度报告",
+      "evidence": ["AN999999999999999999"]
+    }
+  ]
+}

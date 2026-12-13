@@ -1,6 +1,6 @@
 """唯一编排入口：user_text -> PlainBrief。
 
-依赖方向：只 import agents/adapt/guardrails/data，不许被它们 import。
+依赖方向：只 import agents/adapt/guardrails/data/memory，不许被它们 import。
 as_of 在入口固定一次，全链路只传不重取。
 
 D-03：链路首次打通。质量可以差，但不能抛异常；任一 node 失败按 graph.py on_fail 降级。
@@ -8,44 +8,88 @@ D-03：链路首次打通。质量可以差，但不能抛异常；任一 node �
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
-
 from adapt import summarize
-from adapt.glossary import build as build_glossary
-from agents.router import route
+from adapt.glossary import enrich
+from agents.router import RouteResult, route
 from config.settings import settings
 from contracts.argdoc import ArgDoc, Stance
 from contracts.brief import Citation, PlainBrief, WhyPoint
 from data import db, refresh
 from guardrails.escalation import check as escalation_check
+from memory.referent import bind
 from observability.trace import current_run_id, new_run_id, span
+from pipeline import followup
 from pipeline.chart_signals import render_blocks
-from pipeline.research import (allocation_brief, chit_chat_brief,
-                               indicators, research, _board_name)
-from pipeline.tasks import TASKS
-from pipeline.time_resolve import resolve_as_of, resolve_news_since
+from pipeline.research import (allocation_brief, chit_chat_brief, research)
+from pipeline.time_resolve import resolve_as_of
+from pipeline.lead import arrange
+from pipeline.leaders import attach as attach_leaders
+from pipeline.names import pin
+from pipeline.windows import attach as attach_window
 
 
-def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
+def _trading_day_note(as_of: str) -> str:
+    """非交易日（周末/节假日停盘）的说明；正常工作日返回空串。"""
+    from datetime import date as _date
+    weekday_cn = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+    d = _date.fromisoformat(as_of[:10])
+    latest = db.latest_data_date()
+    latest_cn = ""
+    if latest:
+        try:
+            latest_cn = weekday_cn[_date.fromisoformat(latest).weekday()]
+        except ValueError:
+            latest_cn = ""
+    if d.weekday() in (5, 6):
+        return (f"今天{weekday_cn[d.weekday()]}为非交易日，"
+                f"行情数据截至最近交易日 {latest}"
+                + (f"（{latest_cn}）。" if latest_cn else "。"))
+    return f"今天为非交易日，行情数据截至最近交易日 {latest}。"
+
+
+def _asking_today(user_text: str, reference: str) -> bool:
+    """问的是今天，而且今天停盘。昨天和写明的历史日期都不算。"""
+    if not any(word in (user_text or "") for word in ("今天", "今日")):
+        return False
+    return not db.is_trading_day(reference[:10])
+
+
+def _shown_time(publish_time: str) -> str:
+    """公告入库用 23:59:59 保证当天可见。展示时只留日期。"""
+    text = publish_time or ""
+    if text.endswith("23:59:59"):
+        return text[:10]
+    return text
+
+
+def run(user_text: str, as_of: str, on_event=None,
+        session_id: str | None = None) -> PlainBrief:
     """一次完整请求。live 模式会在取数前按 TTL 增量刷新（唯一碰网络的地方）。"""
     def emit(stage: str, label: str) -> None:
         if on_event:
             on_event({"type": "stage", "stage": stage, "label": label})
 
     new_run_id()
-    emit("router", "正在理解你的问题…")
-
-    # 解析用户话里的时间（"昨天/前天/X月X日"）→ 精确 as_of
+    reference = as_of
     as_of = resolve_as_of(user_text, as_of)
+    bound = bind(session_id, user_text, as_of)
+    pin(bound, user_text)
+    question = bound.for_analysts()
 
     with span("refresh"):
         if settings.mode == "live":
             refresh.ensure_fresh(["news", "prices", "index", "board"],
                                  verbose=False, as_of=as_of)
 
-    with span("router"):
-        r = route(user_text, as_of=as_of)
-    tpl = TASKS.get(r.task) or TASKS["stock_outlook"]
+    emit("router", "正在理解你的问题…")
+    if bound.reason:
+        r = RouteResult(task=bound.task or "stock_outlook", code=bound.code, as_of=as_of)
+    else:
+        with span("router"):
+            r = route(user_text, as_of=as_of)
+        if bound.locked or bound.code:
+            r.task = bound.task or r.task
+            r.code = bound.code or r.code
 
     # chit_chat 短路：寒暄/通用知识，不取数、不调分析师（只做一次轻量 LLM）
     if r.task == "chit_chat":
@@ -69,59 +113,30 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
 
     emit("fetch", "正在查数据…")
     with span("fetch"):
-        docs = db.asof_docs(r.code, as_of, k=10) if (tpl.needs_docs and r.code) else []
-        fin = (db.asof_financials(r.code, as_of)
-               if (tpl.needs_financials and r.code) else {})
         val = db.asof_valuation(r.code, as_of) if r.code else {}
-        ind = indicators(r.code, as_of) if r.code else {}
-        # market_event：拉市场数据（指数 / 板块 / 新闻 / 公告），不依赖股票代码
-        market_index = db.asof_index(as_of) if r.task == "market_event" else []
-        market_boards = (db.board_pct_changes(as_of, k=8)
-                         if r.task == "market_event" else [])
-        _since = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=60)
-                  ).strftime("%Y-%m-%d") if r.task == "market_event" else None
-        # 新闻查询窗口：跟着用户的时间表达走（今天→3天 / 最近→14天）
-        _news_since = (resolve_news_since(user_text, as_of)
-                       if r.task == "market_event" else None)
-        market_news = (db.news_since(_news_since, k=30)
-                       if r.task == "market_event" else [])
-        market_announcements = (db.search_docs(user_text, as_of, k=5, since=_since)
-                                if r.task == "market_event" else [])
-        # 板块问题：额外搜该板块成分股的近期公告，解释"为什么涨跌"
-        _board = _board_name(user_text) if r.task == "market_event" else None
-        if _board:
-            market_announcements.extend(db.board_announcements(_board, as_of))
 
-    # evidence_ids：分析师可引用的全部证据（个股公告 + 市场数据）
-    evidence_ids = [d["art_code"] for d in docs]
-    if r.task == "market_event":
-        evidence_ids += [f"index:{x['secid']}" for x in market_index]
-        evidence_ids += [f"board:{b['board_code']}" for b in market_boards]
-        evidence_ids += [f"news:{i}" for i in range(len(market_news))]
-        evidence_ids += [d["doc_id"] for d in market_announcements]
-
-    # analysts（skip on fail）→ debate（skip）→ manager（no_view 兜底）
-    emit("analysts", "三个分析师正在分析…")
+    emit("analysts", "只查原因…" if bound.reason else "三个分析师正在分析…")
     try:
         with span("analysts"):
-            argdoc = research({"task": r.task, "code": r.code, "as_of": as_of,
-                               "question": user_text,
-                               "docs": docs, "financials": fin, "valuation": val,
-                               "indicators": ind,
-                               "market_index": market_index,
-                               "market_boards": market_boards,
-                               "market_news": market_news,
-                               "market_announcements": market_announcements,
-                               "evidence_ids": evidence_ids,
-                               "on_event": emit})
+            if bound.reason:
+                argdoc = followup.research(
+                    {"task": r.task, "code": r.code, "as_of": as_of, "question": user_text},
+                    bound.pack)
+            else:
+                argdoc = research({"task": r.task, "code": r.code, "as_of": as_of,
+                                   "question": question, "docs": [], "financials": {},
+                                   "valuation": val, "indicators": {},
+                                   "market_index": [], "market_boards": [],
+                                   "market_news": [], "market_announcements": [],
+                                   "evidence_ids": [], "on_event": emit})
     except Exception as e:                          # noqa: BLE001
         argdoc = ArgDoc(task=r.task, code=r.code, as_of=as_of,
                         stance=Stance.NO_VIEW, confidence=0.0,
                         invalidation_conditions=["出现可验证的新证据后，重新评估"],
                         information_gaps=[f"研究链路失败：{type(e).__name__}: {e}"])
 
-    # 按需补公告正文：被引用的公告若无原文，现场拉取并记录触发原因（最多 3 篇）
-    if argdoc.evidence:
+    # 按需补公告正文：只在 live 模式现场拉取；replay 模式不联网（评测铁律）
+    if argdoc.evidence and settings.mode == "live":
         try:
             from data.content_fetch import fetch_cited
             fetch_cited(argdoc.evidence, user_text)
@@ -130,13 +145,20 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
 
     emit("summarize", "正在组织语言…")
     with span("summarize"):
+        attach_window(argdoc, question, r.code, as_of)
+        attach_leaders(argdoc, question, r.code, as_of)
+        arrange(argdoc, question, r.code, as_of)
         one_liner, stance_plain, conf = summarize.summarize(argdoc)
+
+    # 只有在问「今天」且今天停盘时才说明。历史日期不加这句。
+    if r.task == "market_event" and one_liner and _asking_today(user_text, reference):
+        one_liner = _trading_day_note(reference) + one_liner
 
     emit("chart", "正在生成图表…")
     # skip / 数据不够 → 空列表，前端不显示空块
     blocks = render_blocks(
-        argdoc, question=user_text, code=r.code, as_of=as_of,
-        boards=market_boards if r.task == "market_event" else None,
+        argdoc, question=question, code=r.code, as_of=as_of,
+        boards=None,
         enabled=settings.chart_enabled)
 
     # 越界拦截（轻量：命中则明确拒答 + 提醒）
@@ -151,33 +173,33 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
         if escalated:
             not_do.append("你问的属于买卖操作，我给不出不越界的答案，判断留给你。")
 
-    # 依据：只列出被 claim 实际引用的证据；若都为空，退回只列指数（永远相关）
+    # 依据：被 claim 引用的证据 + 带 url 的新闻/公告（可点链接，manager 漏引也要展示）
     used_ids = {eid for c in argdoc.claims for eid in c.evidence}
-    if used_ids:
-        cited = [e for e in argdoc.evidence if e.id in used_ids]
-    else:
+    cited = [e for e in argdoc.evidence
+             if e.id in used_ids
+             or (e.url and e.doc_type in ("news", "announcement"))]
+    if not cited:
         cited = [e for e in argdoc.evidence if e.id.startswith("index:")]
 
-    # 术语卡：只标注、不改写（R-07）。同一术语全篇只给一张卡，why 指到首个命中。
+    # 术语卡：只标注、不改写（R-07）。统一交给 enrich()，
+    # 它会把 结论 + 理由 + 失效条件 一起扫（之前只扫前两项，会漏标）。
     claims = argdoc.claims[:3]
-    glossary, first_ids = build_glossary([one_liner] + [c.text for c in claims])
 
-    return PlainBrief(
+    brief = PlainBrief(
         task=r.task,
         one_liner=one_liner,
         stance_plain=stance_plain,
         confidence_plain=conf,
-        why=[WhyPoint(point=c.text, evidence=c.evidence, glossary_id=first_ids[i + 1])
-             for i, c in enumerate(claims)],
+        why=[WhyPoint(point=c.text, evidence=c.evidence) for c in claims],
         charts=blocks,
         what_would_change_our_mind=change_mind,
         what_you_should_not_do=not_do,
-        glossary=glossary,
+        glossary=[],
         # 只列被 claim 引用的证据（上游逻辑）；sources 必须用同一个 cited，
         # 否则 label 和 citations 对不上，前端会把链接挂到错的行上。
         citations=[e.source for e in cited],
         sources=[Citation(label=e.source, url=e.url, kind=e.doc_type,
-                          publish_time=e.publish_time) for e in cited],
+                          publish_time=_shown_time(e.publish_time)) for e in cited],
         audit={"run_id": current_run_id(), "mode": settings.mode, "as_of": as_of,
                "task": r.task, "code": r.code, "stance": argdoc.stance.value,
                "confidence": argdoc.confidence,
@@ -186,5 +208,9 @@ def run(user_text: str, as_of: str, on_event=None) -> PlainBrief:
                "claim_rows": [{"type": c.type, "evidence": list(c.evidence)}
                               for c in argdoc.claims],
                "evidence_ids": [e.id for e in argdoc.evidence],
-               "escalation_hits": escalated},
+               "escalation_hits": escalated,
+               "subject": (bound.subject if bound.locked else
+                           followup.subject_of(r.task, r.code, user_text)),
+               "evidence_pack": followup.pack_of(argdoc.evidence)},
     )
+    return enrich(brief)

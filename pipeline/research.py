@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+from adapt.glossary import enrich
 from contracts.argdoc import ArgDoc, Evidence
 from contracts.brief import ConfidencePlain, PlainBrief, WhyPoint
 from data import db
@@ -55,7 +56,7 @@ _TECH_KW = ("科技", "AI", "人工智能", "计算机", "芯片", "半导体", 
 # 板块 → 新闻关键词（用于新闻相关性过滤）
 _BOARD_NEWS_KW = {
     "银行": ("银行",),
-    "白酒": ("白酒", "茅台", "酒"),
+    "白酒": ("白酒", "茅台"),
     "医药": ("医药", "医疗", "创新药", "药明"),
     "家电": ("家电", "白色家电"),
     "保险": ("保险",),
@@ -151,38 +152,11 @@ def research(ctx: dict) -> ArgDoc:
             pass
 
     evidence: list[Evidence] = []
-    if task == "market_event":
-        # 指数 / 板块 / 新闻 / 公告 → 市场证据。publish_time 用真实数据日。
-        for idx in ctx.get("market_index", []):
-            evidence.append(Evidence(
-                id=f"index:{idx['secid']}", source=idx['name'], doc_type="market_data",
-                publish_time=idx.get("date", ctx["as_of"][:10]),
-                quote=f"close={idx.get('close')}, pct_chg={idx.get('pct_chg')}%"))
-        for b in ctx.get("market_boards", []):
-            evidence.append(Evidence(
-                id=f"board:{b['board_code']}", source=b['board_name'],
-                doc_type="market_data",
-                publish_time=b.get("date", ctx["as_of"][:10]),
-                quote=f"pct_chg={b.get('pct_chg')}%"))
-        for i, n in enumerate(ctx.get("market_news", [])):
-            evidence.append(Evidence(
-                id=f"news:{i}", source=n.get("title", ""), doc_type="news",
-                publish_time=(n.get("time") or ctx["as_of"])[:10],
-                quote=(n.get("summary") or n.get("title") or "")[:120],
-                url=n.get("url", "") or ""))
-        for d in ctx.get("market_announcements", []):
-            evidence.append(Evidence(
-                id=d["doc_id"], source=d["title"], doc_type="announcement",
-                publish_time=d.get("publish_time", ctx["as_of"][:10]),
-                quote=(d.get("snippet") or d["title"])[:200],
-                url=d.get("url", "") or ""))
-    else:
-        for d in ctx.get("docs", []):
-            evidence.append(Evidence(
-                id=d["art_code"], source=d["title"], doc_type="announcement",
-                publish_time=d["publish_time"],
-                quote=(d.get("content") or d["title"])[:200],
-                url=d.get("url", "") or ""))
+    # 证据由代码从分析师的工具结果里组装（LLM 编不出来）
+    for m in messages:
+        evidence.extend(m.evidence)
+    # 自算估值仍然由代码注入（不是工具结果）
+    if task != "market_event":
         val = ctx.get("valuation") or {}
         if val:
             evidence.append(Evidence(
@@ -269,18 +243,19 @@ def chit_chat_brief(user_text: str, as_of: str) -> PlainBrief:
         one_liner = chat.one_liner or default
     except Exception:                               # noqa: BLE001
         one_liner = default
-    return PlainBrief(
+    return enrich(PlainBrief(
         task="chit_chat",
         one_liner=one_liner,
         stance_plain="",
         confidence_plain=ConfidencePlain(value="", anchor=""),
         what_you_should_not_do=[],
         audit={"run_id": current_run_id(), "mode": "chit_chat", "as_of": as_of},
-    )
+    ))
 
 
 def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
-    """钱怎么放：配置科普，不取数、不跑分析师，一次 LLM 给要点，失败落兜底。"""
+    """钱怎么放：取当前市场数据 → 结合配置原则做归因分析（不是背模板）。"""
+    from datetime import datetime, timedelta
     from pydantic import BaseModel
     from llm.structured import complete_json
 
@@ -288,12 +263,20 @@ def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
         one_liner: str = ""
         points: list[str] = []
 
-    default = "钱的安排先看你的目标和期限；我不替你做决定，但几个基本道理可以讲清楚。"
+    # 取当前市场数据（决策日最近交易日 + 近一周新闻）
+    index = db.asof_index(as_of)
+    boards = db.board_pct_changes(as_of, k=8)
+    _news_since = (datetime.strptime(as_of[:10], "%Y-%m-%d") - timedelta(days=7)
+                   ).strftime("%Y-%m-%d")
+    news = db.news_since(_news_since, k=12, until=as_of)
+
+    default = "钱的安排先看你的目标和期限；结合当前市场，我可以给几点参考。"
     try:
-        r = complete_json("allocation_literacy", _Alloc, user_text=user_text)
+        r = complete_json("allocation_literacy", _Alloc,
+                          user_text=user_text, index=index, boards=boards, news=news)
     except Exception:                                   # noqa: BLE001
         r = _Alloc()
-    return PlainBrief(
+    return enrich(PlainBrief(
         task="allocation_literacy",
         one_liner=r.one_liner or default,
         stance_plain="",
@@ -301,4 +284,4 @@ def allocation_brief(user_text: str, as_of: str) -> PlainBrief:
         why=[WhyPoint(point=p, evidence=[]) for p in (r.points or [])],
         what_you_should_not_do=["这不是让你买或卖；我也不会给具体仓位比例。"],
         audit={"run_id": current_run_id(), "mode": "allocation_literacy", "as_of": as_of},
-    )
+    ))
