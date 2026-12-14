@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from agents.router import RouteResult
-from pipeline.run import run
+from pipeline.run import _asking_today, _shown_time, _trading_day_note, run
 
 
 def test_run_chit_chat_short_circuit(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -40,3 +40,15 @@ def test_run_allocation_short_circuit(monkeypatch: pytest.MonkeyPatch) -> None:
     b = run("我手上有10万怎么分", "2025-01-04")
     assert b.task == "allocation_literacy"
     assert [w.point for w in b.why] == ["分散化", "风险匹配"]
+
+
+def test_closed_note_only_when_asking_today(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("pipeline.run.db.is_trading_day", lambda day: day != "2026-12-13")
+    monkeypatch.setattr("pipeline.run.db.latest_data_date", lambda: "2026-12-11")
+    assert _asking_today("2025年1月3日，上证指数的走势怎么样？", "2026-12-13") is False
+    assert _asking_today("最近白酒行业怎么样？", "2026-12-13") is False
+    assert _asking_today("今天上证指数怎么样？", "2026-12-13") is True
+    note = _trading_day_note("2026-12-13")
+    assert "周日" in note and "2026-12-11" in note
+    assert _shown_time("2026-12-12 23:59:59") == "2026-12-12"
+    assert _shown_time("2026-12-12 09:30:00") == "2026-12-12 09:30:00"

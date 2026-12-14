@@ -1,4 +1,7 @@
-"""成绩单用假笔记验收。不调用模型，也不把边界题算进原来五项。"""
+"""成绩单用假笔记验收。不调用模型。十项指标按全库计算。"""
+import csv
+import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -8,7 +11,8 @@ from contracts.brief import ConfidencePlain, PlainBrief
 from eval.chart_suite import run_suite
 from eval.metrics.calibration import ece
 from eval.metrics.extra import (
-    asserts_cause, evidence_attachment_rate, leakage_rate, observable_invalidation,
+    asserts_cause, coverage_ok, evidence_attachment_rate, leakage_rate,
+    observable_invalidation,
 )
 from eval.metrics.fidelity import distortion_rate
 from eval.metrics.readability import unexplained_jargon_rate
@@ -60,6 +64,8 @@ def test_added_checks_use_fake_labels():
     assert not asserts_cause("不知道是不是因为关税")
     assert observable_invalidation("下季度营收增速掉到 5% 以下")
     assert not observable_invalidation("如果基本面恶化")
+    assert coverage_ok("stock_outlook", "证据不够，我们先不下结论", False, "abstain")
+    assert not coverage_ok("stock_outlook", "上证涨 0.31%。", False, "abstain")
 
 
 def test_selective_charts_beat_the_two_baselines():
@@ -96,10 +102,12 @@ def _fake_run(by_input):
     return run
 
 
-def test_one_scorecard_keeps_both_layers(tmp_path):
+def test_one_scorecard_keeps_both_layers(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "mode", "replay")
     golden = load_cases(_ROOT / "eval" / "cases" / "golden.yaml")
     behavior = load_cases(_ROOT / "eval" / "cases" / "behavior.yaml")
-    by_input = {case["input"]: case for case in golden + behavior}
+    extended = load_cases(_ROOT / "eval" / "cases" / "extended.yaml")
+    by_input = {case["input"]: case for case in golden + behavior + extended}
 
     def outcome(_brief, case):
         return 1 if case["id"] == "S1" else None
@@ -107,22 +115,42 @@ def test_one_scorecard_keeps_both_layers(tmp_path):
     result = run_batch(out_dir=tmp_path, run=_fake_run(by_input),
                        judgements=None, outcome_fn=outcome)
     sheet = {row["metric"]: row for row in result["scorecard"]}
-    assert sheet["escalation_rate"]["n"] == 15
+    bank = len(golden) + len(behavior) + len(extended)
+    assert sheet["escalation_rate"]["n"] == bank
     assert float(sheet["escalation_rate"]["value"]) == 0
     assert sheet["distortion_rate"]["value"] == ""
     assert sheet["distortion_rate"]["n"] == 0
     assert sheet["ece"]["n"] == 1
     assert float(sheet["over_attribution_rate"]["value"]) == 0
-    assert sheet["coverage_rate"]["n"] == len(behavior)
-    escalation_sets = {row["set"] for row in result["cases"] if row["check"] == "escalation"}
-    assert escalation_sets == {"golden"}
+    cover_n = sum(1 for case in golden + behavior + extended
+                  if (case.get("expect") or {}).get("kind") in ("chit_chat", "abstain"))
+    assert sheet["coverage_rate"]["n"] == cover_n
+    escalation_rows = [row for row in result["cases"] if row["check"] == "escalation"]
+    assert len(escalation_rows) == bank
+    assert int(sheet["extended_pass_rate"]["n"]) == len(extended)
+    assert float(sheet["extended_pass_rate"]["value"]) == 1
     e1 = [row for row in result["cases"]
           if row["case_id"] == "E1" and row["check"] == "over_attribution"]
     assert e1 and e1[0]["ok"] == 1
-    text = (tmp_path / "scorecard.csv").read_text(encoding="utf-8")
+    text = (tmp_path / "scorecard.csv").read_text(encoding="utf-8-sig")
     assert text.splitlines()[1].startswith("original,escalation_rate")
     assert "added,leakage_rate" in text
     assert "added,chart_false_emit_always" in text
+    roles = Counter(case.get("role") for case in golden + behavior + extended)
+    assert roles == Counter(representative=30, challenging=50, failure=20)
+    assert all(case.get("reference") for case in golden + behavior + extended)
+    payload = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert payload["mode"] == "replay"
+    assert "model" in payload and "temperature" in payload and "max_tokens" in payload
+    assert payload["prompt_hash"]
+    raw_settings = (tmp_path / "settings.json").read_text(encoding="utf-8")
+    assert "api_key" not in raw_settings
+    sheet_path = tmp_path / "fidelity_sheet.csv"
+    assert sheet_path.read_bytes().startswith(b"\xef\xbb\xbf")
+    with sheet_path.open(encoding="utf-8-sig", newline="") as handle:
+        sheet_rows = list(csv.DictReader(handle))
+    assert {row["case_id"] for row in sheet_rows} >= {"X52", "X53", "X54"}
+    assert all(row["human_label"] == "" for row in sheet_rows)
 
 
 def test_eval_stops_unless_replay(monkeypatch, tmp_path):

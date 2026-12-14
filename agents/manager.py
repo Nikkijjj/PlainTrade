@@ -65,11 +65,13 @@ def _render_messages(messages: list[AgentMessage]) -> str:
         ensure_ascii=False, indent=2)
 
 
-def _render_debate(d: DebateResult | None) -> str:
+def _render_debate(d: DebateResult | None, note: str = "") -> str:
     d = d or DebateResult()
-    return json.dumps({"bull": d.bull, "bear": d.bear,
-                       "invalidation_conditions": d.invalidation_conditions},
-                      ensure_ascii=False, indent=2)
+    payload = {"bull": d.bull, "bear": d.bear,
+               "invalidation_conditions": d.invalidation_conditions}
+    if note:
+        payload["follow_up"] = note
+    return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
 def _render_evidence(ev: list[Evidence]) -> str:
@@ -81,7 +83,7 @@ def _render_evidence(ev: list[Evidence]) -> str:
 
 def decide(*, task: str, code: str | None, as_of: str,
            messages: list[AgentMessage], debate_result: DebateResult | None,
-           evidence: list[Evidence]) -> ArgDoc:
+           evidence: list[Evidence], note: str = "") -> ArgDoc:
     """汇总成 ArgDoc。
 
     硬规则：证据不足 → no_view；LLM 失败 → no_view（不抛）；去幻觉；
@@ -100,7 +102,7 @@ def decide(*, task: str, code: str | None, as_of: str,
             "manager", _Draft,
             task=task, code=code or "", as_of=as_of,
             claims=_render_messages(messages),
-            debate=_render_debate(debate_result),
+            debate=_render_debate(debate_result, note),
             evidence=_render_evidence(ev))
     except Exception as e:                          # noqa: BLE001
         return _no_view(task, code, as_of, ev, [f"经理汇总失败：{e}"])

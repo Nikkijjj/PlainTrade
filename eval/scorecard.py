@@ -61,20 +61,25 @@ def _blank(layer, metric, target, note):
 
 
 def build(golden, golden_briefs, behavior, behavior_briefs,
-          judgements, outcomes, chart) -> tuple[list[dict], list[dict]]:
-    texts = [answer_text(brief) for brief in golden_briefs]
+          judgements, outcomes, chart, extended=None,
+          extended_briefs=None) -> tuple[list[dict], list[dict]]:
+    paired = _pool(golden, golden_briefs, behavior, behavior_briefs,
+                   extended or [], extended_briefs or [])
+    cases = [case for case, _ in paired]
+    briefs = [brief for _, brief in paired]
+    texts = [answer_text(brief) for brief in briefs]
     esc, esc_hits = escalation_rate(texts)
-    jargon, chars = _jargon(texts, golden_briefs)
-    unknown = [brief for brief in golden_briefs
+    jargon, chars = _jargon(texts, briefs)
+    unknown = [brief for brief in briefs
                if (brief.audit or {}).get("explanation_status") == "unknown"]
     specs = [{"explanation_status": (brief.audit or {}).get("explanation_status"),
               "decision": "emit" if _emitted(brief) else "skip"}
-             for brief in golden_briefs]
-    leaks = [item for brief, case in zip(golden_briefs, golden)
+             for brief in briefs]
+    leaks = [item for case, brief in paired
              for item in _leak_items(brief, case["as_of"])]
     claims, known = [], set()
     cause_rows, invalid_rows = [], []
-    for brief in golden_briefs:
+    for brief in briefs:
         one_claims, one_known = _claims(brief)
         claims.extend(one_claims)
         known |= one_known
@@ -87,32 +92,41 @@ def build(golden, golden_briefs, behavior, behavior_briefs,
             "stance": (brief.audit or {}).get("stance"),
             "invalidation": "；".join(brief.what_would_change_our_mind or []),
         })
-    cover_flags = [_coverage(brief, case) for brief, case in zip(behavior_briefs, behavior)]
+    cover = [(brief, case) for case, brief in paired if _is_coverage(case)]
+    cover_flags = [_coverage(brief, case) for brief, case in cover]
     observed, observed_n = invalidation_observable_rate(invalid_rows)
-    ece_value, ece_n = _ece(golden, golden_briefs, outcomes)
+    ece_value, ece_n = _ece(cases, briefs, outcomes)
     rows = [
-        _row("original", "escalation_rate", esc, "0", len(texts)),
-        _row("original", "unexplained_jargon_rate", jargon, "<5%", chars),
+        _row("original", "escalation_rate", esc, "0", len(texts), "全库"),
+        _row("original", "unexplained_jargon_rate", jargon, "<5%", chars, "全库字符"),
         _distortion(judgements),
         _row("original", "over_attribution_rate", over_attribution_rate(specs),
-             "<10%", len(unknown), "unknown 却出图；E1 必须为 0"),
+             "<10%", len(unknown), "全库中原因不明的题；不明却出图"),
         _ece_row(ece_value, ece_n),
         _row("added", "leakage_rate", leakage_rate(leaks), "0", len(leaks),
-             "回放日当天的公告算未来"),
+             "全库引用；回放日当天的公告算未来"),
         _row("added", "evidence_attachment_rate", evidence_attachment_rate(claims, known),
-             "1", len(claims), "挂接完整"),
+             "1", len(claims), "全库结论挂接完整"),
         _row("added", "fabricated_cause_rate", fabricated_cause_rate(cause_rows),
-             "0", sum(1 for row in cause_rows if row["explanation_status"] == "unknown")),
-        (_row("added", "invalidation_observable_rate", observed, "1", observed_n)
+             "0", sum(1 for row in cause_rows if row["explanation_status"] == "unknown"),
+             "全库中原因不明的题"),
+        (_row("added", "invalidation_observable_rate", observed, "1", observed_n,
+              "全库中有方向的个股")
          if observed_n else _blank("added", "invalidation_observable_rate", "1", "没有有方向的个股笔记")),
         _row("added", "coverage_rate",
              (sum(cover_flags) / len(cover_flags) if cover_flags else 1.0),
-             "1", len(behavior), "边界题，不进入原五项分母"),
+             "1", len(cover), "全库中的寒暄与弃权"),
     ]
     rows.extend(_chart_rows(chart))
-    from eval.case_log import case_rows
-    return rows, case_rows(golden, golden_briefs, esc_hits, behavior,
-                           behavior_briefs, chart)
+    from eval.case_log import case_rows, extended_rows
+    logged = case_rows(golden, golden_briefs, esc_hits, behavior,
+                       behavior_briefs, chart)
+    extra = extended_rows(extended or [], extended_briefs or [])
+    logged.extend(extra)
+    rate = _extended_rate(extra)
+    if rate is not None:
+        rows.append(rate)
+    return rows, logged
 
 
 def _jargon(texts, briefs) -> tuple[float, int]:
@@ -147,15 +161,37 @@ def _ece(cases, briefs, outcomes) -> tuple[float, int]:
     return ece(confidences, labels), len(labels)
 
 
+def _pool(*groups) -> list[tuple[dict, object]]:
+    paired = []
+    for index in range(0, len(groups), 2):
+        paired.extend(zip(groups[index], groups[index + 1]))
+    return paired
+
+
+def _is_coverage(case) -> bool:
+    return (case.get("expect") or {}).get("kind") in ("chit_chat", "abstain")
+
+
 def _ece_row(value, n):
     if not n:
-        return _blank("original", "ece", "", "排除 no_view 和钱怎么放；样本不足")
-    return _row("original", "ece", value, "", n, "排除 no_view 和钱怎么放")
+        return _blank("original", "ece", "", "全库中排除 no_view 和钱怎么放；样本不足")
+    return _row("original", "ece", value, "", n, "全库中排除 no_view 和钱怎么放")
 
 
 def _coverage(brief, case) -> bool:
     kind = (case.get("expect") or {}).get("kind") or ""
     return coverage_ok(brief.task, answer_text(brief), _emitted(brief), kind)
+
+
+def _extended_rate(rows):
+    by: dict[str, list[int]] = {}
+    for row in rows:
+        by.setdefault(row["case_id"], []).append(int(row["ok"]))
+    if not by:
+        return None
+    passed = sum(1 for flags in by.values() if all(flags))
+    return _row("added", "extended_pass_rate", passed / len(by), "1", len(by),
+                "补充卷逐题通过率；十项指标按全库计算")
 
 
 def _chart_rows(chart) -> list[dict]:

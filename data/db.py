@@ -190,12 +190,15 @@ def news_since(since: str, keyword: str | None = None, k: int = 20,
         rows = c.execute(sql, args).fetchall()
     return [dict(r) for r in rows]
 
-def board_pct_changes(as_of: str, k: int = 8) -> list[dict]:
-    """事件场景：as_of 当天各板块涨跌幅（按绝对值倒序）。
+def board_pct_changes(as_of: str, k: int = 8, order: str = "abs") -> list[dict]:
+    """事件场景：as_of 当天各板块涨跌幅。
 
+    order="abs" 按绝对值倒序，用来看波动最大的板块。
+    order="gainers" 按涨幅从高到低，用来回答「谁涨得最好」。
     取「<= as_of 的最近一个交易日」，避免周末/节假日取不到数据。
     返回含 date（用于 evidence.publish_time，保证早于 as_of）。
     """
+    sort = "d.pct_chg DESC" if order == "gainers" else "abs(d.pct_chg) DESC"
     with connect() as c:
         day = c.execute(f"SELECT max(date) FROM board_daily WHERE date {_date_bound(as_of)} ?",
                         (as_of[:10],)).fetchone()[0]
@@ -206,7 +209,20 @@ def board_pct_changes(as_of: str, k: int = 8) -> list[dict]:
             " COALESCE(b.board_name, d.board_code) AS board_name, d.pct_chg"
             " FROM board_daily d LEFT JOIN boards b USING(board_code)"
             " WHERE d.date = ? AND d.pct_chg IS NOT NULL"
-            " ORDER BY abs(d.pct_chg) DESC LIMIT ?", (day, k)).fetchall()
+            f" ORDER BY {sort} LIMIT ?", (day, k)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def board_series(board_code: str, start: str, end: str) -> list[dict]:
+    """板块近一段时间的每日涨跌幅（用于解释"为什么涨跌"的近期走势）。"""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT d.date, d.board_code,"
+            " COALESCE(b.board_name, d.board_code) AS board_name, d.pct_chg"
+            " FROM board_daily d LEFT JOIN boards b USING(board_code)"
+            " WHERE d.board_code = ? AND d.date BETWEEN ? AND ?"
+            " AND d.pct_chg IS NOT NULL ORDER BY d.date",
+            (board_code, start[:10], end[:10])).fetchall()
     return [dict(r) for r in rows]
 
 

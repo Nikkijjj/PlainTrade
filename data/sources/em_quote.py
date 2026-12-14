@@ -11,6 +11,7 @@ from data.sources.base import get_json
 
 KLINE = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
 SNAP = "https://push2.eastmoney.com/api/qt/stock/get"
+SEARCH = "https://search-codetable.eastmoney.com/codetable/search/web"
 
 
 def secid_of(code: str) -> str:
@@ -64,3 +65,17 @@ def fetch_meta(sess: requests.Session, code: str) -> dict:
             "total_shares": d.get("f84"), "float_shares": d.get("f85"),
             "market_cap": d.get("f116"),
             "industry": _clean_industry(d.get("f127"))}
+
+
+def search_securities(sess: requests.Session, keyword: str, n: int = 5) -> list[dict]:
+    """按名称或代码查证券。名称里的空格去掉，只保留代码、名称和品种。"""
+    js = get_json(sess, SEARCH, {"keyword": keyword, "pageIndex": "1",
+                                 "pageSize": str(n)}, tag="code_search")
+    out = []
+    for item in js.get("result") or []:
+        code = str(item.get("code") or "").strip()
+        name = str(item.get("shortName") or "").replace(" ", "")
+        if code and name:
+            out.append({"code": code, "name": name,
+                        "kind": str(item.get("securityTypeName") or "")})
+    return out

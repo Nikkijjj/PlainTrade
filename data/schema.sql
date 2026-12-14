@@ -28,6 +28,12 @@ CREATE TABLE IF NOT EXISTS board_members (
   board_code TEXT NOT NULL, code TEXT NOT NULL, snapshot_date TEXT NOT NULL,
   PRIMARY KEY (board_code, code, snapshot_date));
 
+-- 各板块按总市值取前 10 的快照。只保留最新一份；回放认 snapshot_date。
+CREATE TABLE IF NOT EXISTS board_leaders (
+  board_code TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL,
+  snapshot_date TEXT NOT NULL, close REAL, pct_chg REAL, market_cap REAL,
+  PRIMARY KEY (board_code, code, snapshot_date));
+
 CREATE TABLE IF NOT EXISTS financials (
   code TEXT NOT NULL, report_period TEXT NOT NULL, announce_date TEXT,
   item TEXT NOT NULL, value REAL, unit TEXT,

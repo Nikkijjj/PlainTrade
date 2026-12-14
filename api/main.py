@@ -142,9 +142,9 @@ def ask(req: AskRequest):
     as_of = req.as_of or _now_as_of()
     try:
         from pipeline.run import run                       # 延迟导入：避免启动即失败
-        brief = run(req.query, as_of=as_of)
-        _inline_images(brief)
         sid = _resolve_session(req.session_id)
+        brief = run(req.query, as_of=as_of, session_id=sid)
+        _inline_images(brief)
         _save_turn(sid, req.query, brief)
         return JSONResponse({"ok": True, "brief": brief.model_dump(mode="json"),
                              "as_of": as_of, "mode": settings.mode,
@@ -175,9 +175,9 @@ def ask_stream(req: AskRequest):
             q.put(evt)
         try:
             from pipeline.run import run                   # 延迟导入
-            brief = run(req.query, as_of=as_of, on_event=on_event)
-            _inline_images(brief)
             sid = _resolve_session(req.session_id)
+            brief = run(req.query, as_of=as_of, on_event=on_event, session_id=sid)
+            _inline_images(brief)
             _save_turn(sid, req.query, brief)
             q.put({"type": "brief", "ok": True,
                    "brief": brief.model_dump(mode="json"),

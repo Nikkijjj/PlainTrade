@@ -140,6 +140,15 @@ def _fill_daily_gap(dataset: str, sess, codes: list[str], as_of: str,
         return f"failed:{type(e).__name__}"
 
 
+def _leaders(sess) -> None:
+    """板块行情就绪后补市值前 10。快照不旧于最近交易日则不请求。"""
+    try:
+        from data import leaders
+        leaders.refresh_if_stale(sess)
+    except Exception:                           # noqa: BLE001  名单失败不挡行情刷新
+        pass
+
+
 def ensure_fresh(datasets: list[str] | None = None, force: bool = False,
                  verbose: bool = True, as_of: str | None = None) -> dict[str, str]:
     """按需增量更新，返回各数据集状态。live 模式在请求前调用。
@@ -154,18 +163,17 @@ def ensure_fresh(datasets: list[str] | None = None, force: bool = False,
         # as_of 驱动：日线只拉缺口（历史日期直接 fresh，不联网）
         if as_of and ds in _DAILY_TABLES:
             status[ds] = _fill_daily_gap(ds, sess, codes, as_of, verbose)
-            if verbose:
-                print(f"  [refresh] {ds:<14} {status[ds]}", file=sys.stderr)
-            continue
-        if not force and not _stale(ds):
+        elif not force and not _stale(ds):
             status[ds] = "fresh"
-            continue
-        try:
-            rows, lo, hi = _run_one(ds, sess, codes)
-            _log(ds, rows, lo, hi)
-            status[ds] = "updated"
-        except Exception as e:                  # noqa: BLE001
-            status[ds] = f"failed:{type(e).__name__}"
+        else:
+            try:
+                rows, lo, hi = _run_one(ds, sess, codes)
+                _log(ds, rows, lo, hi)
+                status[ds] = "updated"
+            except Exception as e:                  # noqa: BLE001
+                status[ds] = f"failed:{type(e).__name__}"
+        if ds == "board" and not str(status[ds]).startswith("failed"):
+            _leaders(sess)
         if verbose:
             print(f"  [refresh] {ds:<14} {status[ds]}", file=sys.stderr)
     return status

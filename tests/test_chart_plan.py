@@ -34,6 +34,31 @@ def test_unknown_fixture_must_skip() -> None:
     assert "确定性" in spec.reason
 
 
+def test_named_index_trend_survives_unknown() -> None:
+    """点名要看的指数走势，不因归因不明而被整张拿掉。"""
+    doc = _load("argdoc_unknown.json")
+    doc.audit["question"] = "2025年1月3日，上证指数的走势怎么样？"
+    doc.audit["market_focus"] = {"type": "index", "secid": "1.000001", "name": "上证指数"}
+    spec = plan(doc)
+    assert spec.decision.value == "emit"
+    assert spec.data_ref == "index_series:1.000001"
+    assert spec.need_type.value == "trend"
+
+
+def test_enrich_reads_index_from_question() -> None:
+    from contracts.argdoc import ArgDoc
+    from pipeline.chart_signals import enrich, focus_from_question
+    assert focus_from_question("2025年1月3日，上证指数的走势怎么样？") == {
+        "type": "index", "secid": "1.000001", "name": "上证指数"}
+    doc = ArgDoc(task="market_event", as_of="2025-01-04",
+                 explanation_status=ExplanationStatus.UNKNOWN)
+    enrich(doc, question="2025年1月3日，上证指数的走势怎么样？",
+           code=None, as_of="2025-01-04", boards=[])
+    spec = plan(doc)
+    assert spec.decision.value == "emit"
+    assert spec.data_ref == "index_series:1.000001"
+
+
 def test_unknown_beats_index_focus() -> None:
     doc = _load("argdoc_unknown.json")
     doc.audit["market_focus"] = {"type": "index", "secid": "1.000001", "name": "上证指数"}
@@ -92,6 +117,12 @@ def test_short_series_and_no_view_and_no_code() -> None:
     assert missing.decision.value == "skip"
     assert "没有股票代码" in missing.reason
 
+    asked = plan(_stock("公告里的分红", question="600519最近的走势", stance=Stance.NO_VIEW))
+    assert asked.decision.value == "emit"
+    assert asked.need_type.value == "trend"
+    compared = plan(_stock("公告里的分红", question="贵州茅台和大盘比较", stance=Stance.NO_VIEW))
+    assert compared.need_type.value == "compare"
+
 
 def test_series_len_missing_does_not_skip_at_plan() -> None:
     """长度要等取数后的 confirm；audit 里没有 series_len 时 plan 仍可 emit。"""
@@ -127,6 +158,14 @@ def test_market_index_empty_boards_and_multiple_causes() -> None:
     assert bar.need_type.value == "attribution"
     assert bar.chart_type == "bar"
     assert "不是认定单一原因" in bar.caption
+
+    ranked = plan(ArgDoc(
+        task="market_event", as_of="2025-01-04",
+        explanation_status=ExplanationStatus.UNKNOWN,
+        audit={"question": "最近什么板块涨得最好", "board_count": 8}))
+    assert ranked.decision.value == "emit"
+    assert ranked.data_ref == "board_pct_changes:gainers"
+    assert "从高到低" in ranked.caption
 
 
 def test_allocation_emits_example() -> None:
