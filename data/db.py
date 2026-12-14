@@ -226,6 +226,19 @@ def board_series(board_code: str, start: str, end: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def board_series(board_code: str, start: str, end: str) -> list[dict]:
+    """板块近一段时间的每日涨跌幅（用于解释"为什么涨跌"的近期走势）。"""
+    with connect() as c:
+        rows = c.execute(
+            "SELECT d.date, d.board_code,"
+            " COALESCE(b.board_name, d.board_code) AS board_name, d.pct_chg"
+            " FROM board_daily d LEFT JOIN boards b USING(board_code)"
+            " WHERE d.board_code = ? AND d.date BETWEEN ? AND ?"
+            " AND d.pct_chg IS NOT NULL ORDER BY d.date",
+            (board_code, start[:10], end[:10])).fetchall()
+    return [dict(r) for r in rows]
+
+
 def asof_index(as_of: str, k: int | None = None) -> list[dict]:
     """指数行情：as_of 最近交易日各指数涨跌（含 date）。k=None 返回全部指数。"""
     with connect() as c:
