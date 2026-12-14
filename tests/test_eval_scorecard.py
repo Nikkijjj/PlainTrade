@@ -11,7 +11,8 @@ from contracts.brief import ConfidencePlain, PlainBrief
 from eval.chart_suite import run_suite
 from eval.metrics.calibration import ece
 from eval.metrics.extra import (
-    asserts_cause, evidence_attachment_rate, leakage_rate, observable_invalidation,
+    asserts_cause, coverage_ok, evidence_attachment_rate, leakage_rate,
+    observable_invalidation,
 )
 from eval.metrics.fidelity import distortion_rate
 from eval.metrics.readability import unexplained_jargon_rate
@@ -63,6 +64,8 @@ def test_added_checks_use_fake_labels():
     assert not asserts_cause("不知道是不是因为关税")
     assert observable_invalidation("下季度营收增速掉到 5% 以下")
     assert not observable_invalidation("如果基本面恶化")
+    assert coverage_ok("stock_outlook", "证据不够，我们先不下结论", False, "abstain")
+    assert not coverage_ok("stock_outlook", "上证涨 0.31%。", False, "abstain")
 
 
 def test_selective_charts_beat_the_two_baselines():
